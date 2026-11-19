@@ -1,0 +1,171 @@
+import React, { useState } from 'react';
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { router } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
+import { AppButton, Field, IconAction, Notice } from '@/components/ui';
+import { useAuth } from '@/contexts/AuthContext';
+import { useLocale } from '@/contexts/LocaleContext';
+import { useColors } from '@/hooks/useColors';
+
+export default function SignInScreen() {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const { configured, signIn } = useAuth();
+  const { t } = useLocale();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const topInset =
+    Platform.OS === 'web' ? Math.max(insets.top, 67) : insets.top;
+  const bottomInset =
+    Platform.OS === 'web' ? Math.max(insets.bottom, 34) : insets.bottom;
+
+  const handleSignIn = async () => {
+    Keyboard.dismiss();
+    setError('');
+    if (!configured) {
+      setError(t('authUnavailable'));
+      return;
+    }
+    if (!email.trim() || !password) {
+      setError(t('formRequired'));
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await signIn(email.trim().toLowerCase(), password);
+      router.replace('/');
+    } catch {
+      setError(t('authError'));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <KeyboardAwareScrollViewCompat
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: topInset + 14, paddingBottom: bottomInset + 28 },
+        ]}
+        bottomOffset={70}
+      >
+        <IconAction
+          icon="arrow-left"
+          label={t('back')}
+          onPress={() => router.back()}
+          testID="sign-in-back"
+        />
+        <View style={styles.heading}>
+          <View style={[styles.mark, { backgroundColor: colors.secondary }]}>
+            <Feather name="lock" size={19} color={colors.primary} />
+          </View>
+          <Text style={[styles.title, { color: colors.foreground }]}>
+            {t('signInTitle')}
+          </Text>
+          <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
+            {t('signInDescription')}
+          </Text>
+        </View>
+
+        {!configured ? (
+          <Notice
+            title={t('backendMissingTitle')}
+            message={t('backendMissingBody')}
+            tone="warning"
+          />
+        ) : null}
+        {error ? (
+          <Notice title={t('unavailableTitle')} message={error} tone="danger" />
+        ) : null}
+
+        <View style={styles.form}>
+          <Field
+            label={t('email')}
+            value={email}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+            autoComplete="email"
+            keyboardType="email-address"
+            returnKeyType="next"
+            textContentType="emailAddress"
+            testID="sign-in-email"
+          />
+          <Field
+            label={t('password')}
+            value={password}
+            onChangeText={setPassword}
+            autoCapitalize="none"
+            autoComplete="current-password"
+            secureTextEntry
+            textContentType="password"
+            returnKeyType="done"
+            onSubmitEditing={() => void handleSignIn()}
+            testID="sign-in-password"
+          />
+          <AppButton
+            label={t('signInAction')}
+            onPress={() => void handleSignIn()}
+            loading={isSubmitting}
+            testID="sign-in-submit"
+          />
+        </View>
+
+        <View style={styles.switchRow}>
+          <Text style={[styles.switchText, { color: colors.mutedForeground }]}>
+            {t('noAccount')}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.replace('/(auth)/create-account')}
+            testID="sign-in-create-account"
+          >
+            <Text style={[styles.switchLink, { color: colors.primary }]}>
+              {t('switchToSignUp')}
+            </Text>
+          </Pressable>
+        </View>
+      </KeyboardAwareScrollViewCompat>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  scroll: { flex: 1 },
+  content: { flexGrow: 1, paddingHorizontal: 24, gap: 20 },
+  heading: { gap: 10, marginTop: 8 },
+  mark: {
+    width: 46,
+    height: 46,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  title: { fontSize: 32, lineHeight: 38, fontWeight: '700' },
+  subtitle: { fontSize: 15, lineHeight: 22, maxWidth: 310 },
+  form: { gap: 17, marginTop: 4 },
+  switchRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 14,
+  },
+  switchText: { fontSize: 13 },
+  switchLink: { fontSize: 13, fontWeight: '700' },
+});
