@@ -31,4 +31,13 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use("/api", router);
 
+app.use((error: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) {
+    next(error);
+    return;
+  }
+  req.log.error({ err: error }, "Unhandled API request error");
+  res.status(500).json({ error: "The request could not be completed." });
+});
+
 export default app;

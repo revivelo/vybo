@@ -10,92 +10,58 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  getGetConnectionsQueryKey,
+  getGetConversationsQueryKey,
+  getGetDiscoverProfilesQueryKey,
+  useDecideOnProfile,
+  useGetDiscoverProfiles,
+  type DiscoveryProfile,
+} from '@workspace/api-client-react';
 import { AppScreen, EmptyState, IconAction, Notice, PageTitle } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useColors } from '@/hooks/useColors';
-import { getSupabaseClient, requireSupabaseClient } from '@/lib/supabase';
-
-interface DiscoverRow {
-  profile_id: string;
-  display_name: string;
-  age: number | null;
-  city: string | null;
-  bio: string;
-  relationship_intentions: string[];
-  interest_names: string[];
-  photo_paths: string[];
-  recommendation_reason: string;
-}
-
-interface DiscoverCard extends DiscoverRow {
-  photoUrl: string;
-}
-
-async function loadRecommendations(): Promise<DiscoverCard[]> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase.rpc('discover_profiles', {
-    p_limit: 12,
-  });
-  if (error) throw error;
-
-  const rows = (data ?? []) as DiscoverRow[];
-  return Promise.all(
-    rows.map(async (row) => {
-      const firstPhoto = row.photo_paths[0];
-      if (!firstPhoto) {
-        throw new Error('APPROVED_PROFILE_PHOTO_MISSING');
-      }
-      const { data: signedPhoto, error: photoError } = await supabase.storage
-        .from('profile-media')
-        .createSignedUrl(firstPhoto, 60 * 60);
-      if (photoError || !signedPhoto?.signedUrl) {
-        throw photoError ?? new Error('PROFILE_PHOTO_UNAVAILABLE');
-      }
-      return { ...row, photoUrl: signedPhoto.signedUrl };
-    }),
-  );
-}
 
 export default function DiscoverScreen() {
   const colors = useColors();
   const { t, locale } = useLocale();
-  const { configured } = useAuth();
+  const { configured, user } = useAuth();
   const queryClient = useQueryClient();
   const [pendingId, setPendingId] = React.useState<string | null>(null);
-  const recommendations = useQuery({
-    queryKey: ['discover-recommendations'],
-    queryFn: loadRecommendations,
-    enabled: configured,
-    staleTime: 30_000,
-  });
+  const decisionMutation = useDecideOnProfile();
+  const recommendations = useGetDiscoverProfiles(
+    { limit: 12 },
+    {
+      query: {
+        enabled: configured && Boolean(user),
+        staleTime: 30_000,
+      },
+    },
+  );
 
   const decide = async (profileId: string, interested: boolean) => {
     setPendingId(profileId);
     try {
-      const supabase = getSupabaseClient();
-      if (!supabase) throw new Error('SUPABASE_NOT_CONFIGURED');
+      const result = await decisionMutation.mutateAsync({
+        profileId,
+        data: { decision: interested ? 'LIKE' : 'PASS' },
+      });
       if (interested) {
-        const { data: isMatch, error } = await supabase.rpc('express_interest', {
-          p_target_id: profileId,
-        });
-        if (error) throw error;
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
           () => undefined,
         );
-        if (isMatch) Alert.alert(t('matchTitle'), t('matchBody'));
+        if (result.matched) Alert.alert(t('matchTitle'), t('matchBody'));
       } else {
-        const { error } = await supabase.rpc('record_pass', {
-          p_target_id: profileId,
-        });
-        if (error) throw error;
         void Haptics.selectionAsync().catch(() => undefined);
       }
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['discover-recommendations'] }),
-        queryClient.invalidateQueries({ queryKey: ['my-connections'] }),
-        queryClient.invalidateQueries({ queryKey: ['my-conversations'] }),
+        queryClient.invalidateQueries({
+          queryKey: getGetDiscoverProfilesQueryKey({ limit: 12 }),
+        }),
+        queryClient.invalidateQueries({ queryKey: getGetConnectionsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetConversationsQueryKey() }),
       ]);
     } catch {
       Alert.alert(t('unavailableTitle'), t('actionFailed'));
@@ -164,26 +130,32 @@ export default function DiscoverScreen() {
         </View>
       ) : null}
 
-      {recommendations.data?.map((person) => (
+      {recommendations.data?.map((person: DiscoveryProfile) => (
         <View
-          key={person.profile_id}
+          key={person.id}
           style={[
             styles.profileCard,
             { backgroundColor: colors.card, borderColor: colors.border },
           ]}
         >
-          <Image
-            source={{ uri: person.photoUrl }}
-            contentFit="cover"
-            transition={220}
-            style={styles.photo}
-            accessibilityLabel={t('publicProfile')}
-          />
+          {person.photoUrl ? (
+            <Image
+              source={{ uri: person.photoUrl }}
+              contentFit="cover"
+              transition={220}
+              style={styles.photo}
+              accessibilityLabel={t('publicProfile')}
+            />
+          ) : (
+            <View style={[styles.photoFallback, { backgroundColor: colors.secondary }]}>
+              <Feather name="user" size={48} color={colors.primary} />
+            </View>
+          )}
           <View style={styles.cardBody}>
             <View style={styles.nameRow}>
               <View style={styles.nameBlock}>
                 <Text style={[styles.name, { color: colors.foreground }]}>
-                  {person.display_name}
+                  {person.displayName}
                   {person.age !== null ? `, ${person.age}` : ''}
                 </Text>
                 {person.city ? (
@@ -211,9 +183,9 @@ export default function DiscoverScreen() {
               </Text>
             ) : null}
 
-            {person.relationship_intentions.length > 0 ? (
+            {person.relationshipIntentions.length > 0 ? (
               <View style={styles.chips}>
-                {person.relationship_intentions.slice(0, 3).map((intention) => (
+                {person.relationshipIntentions.slice(0, 3).map((intention) => (
                   <View
                     key={intention}
                     style={[styles.chip, { backgroundColor: colors.secondary }]}
@@ -226,16 +198,16 @@ export default function DiscoverScreen() {
               </View>
             ) : null}
 
-            {person.interest_names.length > 0 ? (
+            {person.interests.length > 0 ? (
               <Text style={[styles.interests, { color: colors.mutedForeground }]}>
-                {person.interest_names.slice(0, 4).join(' · ')}
+                {person.interests.slice(0, 4).join(' · ')}
               </Text>
             ) : null}
 
             <View style={[styles.reason, { borderTopColor: colors.border }]}>
               <Feather name="star" size={15} color={colors.primary} />
               <Text style={[styles.reasonText, { color: colors.mutedForeground }]}>
-                {reasonText(person.recommendation_reason)}
+                {reasonText(person.recommendationReason)}
               </Text>
             </View>
 
@@ -243,9 +215,9 @@ export default function DiscoverScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('pass')}
-                disabled={pendingId === person.profile_id}
-                onPress={() => void decide(person.profile_id, false)}
-                testID={`discover-pass-${person.profile_id}`}
+                disabled={pendingId === person.id}
+                onPress={() => void decide(person.id, false)}
+                testID={`discover-pass-${person.id}`}
                 style={({ pressed }) => [
                   styles.actionButton,
                   styles.passButton,
@@ -258,9 +230,9 @@ export default function DiscoverScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('like')}
-                disabled={pendingId === person.profile_id}
-                onPress={() => void decide(person.profile_id, true)}
-                testID={`discover-like-${person.profile_id}`}
+                disabled={pendingId === person.id}
+                onPress={() => void decide(person.id, true)}
+                testID={`discover-like-${person.id}`}
                 style={({ pressed }) => [
                   styles.actionButton,
                   styles.likeButton,
@@ -268,7 +240,7 @@ export default function DiscoverScreen() {
                   pressed && styles.pressed,
                 ]}
               >
-                {pendingId === person.profile_id ? (
+                {pendingId === person.id ? (
                   <ActivityIndicator color={colors.primaryForeground} />
                 ) : (
                   <Feather name="heart" size={21} color={colors.primaryForeground} />
@@ -297,6 +269,7 @@ const styles = StyleSheet.create({
   empty: { flex: 1, minHeight: 330 },
   profileCard: { borderWidth: 1, borderRadius: 25, overflow: 'hidden' },
   photo: { width: '100%', height: 370 },
+  photoFallback: { width: '100%', height: 370, alignItems: 'center', justifyContent: 'center' },
   cardBody: { padding: 17, gap: 14 },
   nameRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   nameBlock: { flex: 1, gap: 4 },

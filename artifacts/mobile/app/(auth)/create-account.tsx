@@ -94,6 +94,8 @@ export default function CreateAccountScreen() {
         password,
         displayName.trim(),
         dateOfBirth,
+        ageAccepted,
+        termsAccepted,
       );
       if (hasSession) {
         router.replace('/(auth)/onboarding');

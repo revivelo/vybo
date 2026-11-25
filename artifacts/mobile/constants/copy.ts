@@ -11,9 +11,9 @@ export const copy = {
     trustPromise: 'La confianza no es un extra. Es la base.',
     createAccount: 'Crear cuenta',
     signIn: 'Ya tengo una cuenta',
-    backendMissingTitle: 'Supabase todavía no está conectado',
+    backendMissingTitle: 'El API todavía no está conectado',
     backendMissingBody:
-      'La cuenta y los datos reales se activarán cuando se configure el proyecto Supabase.',
+      'La cuenta y los datos reales se activarán cuando el servidor de Vínculo esté disponible.',
     back: 'Volver',
     cancel: 'Cancelar',
     email: 'Correo electrónico',
@@ -45,7 +45,7 @@ export const copy = {
     passwordMismatch: 'Las contraseñas no coinciden.',
     consentRequired: 'Debes confirmar que tienes 18 años y aceptar las condiciones.',
     authUnavailable:
-      'No se puede crear o iniciar sesión: el servicio Supabase no está configurado.',
+      'No se puede crear o iniciar sesión: el API no está configurado.',
     authError: 'No se pudo completar la solicitud. Inténtalo de nuevo.',
     onboardingTitle: 'Empecemos por lo esencial',
     onboardingDescription:
@@ -158,9 +158,9 @@ export const copy = {
     trustPromise: 'Trust is not an extra. It is the foundation.',
     createAccount: 'Create account',
     signIn: 'I already have an account',
-    backendMissingTitle: 'Supabase is not connected yet',
+    backendMissingTitle: 'The API is not connected yet',
     backendMissingBody:
-      'Real accounts and data will be enabled when the Supabase project is configured.',
+      'Real accounts and data will be enabled when Vínculo’s server is available.',
     back: 'Back',
     cancel: 'Cancel',
     email: 'Email address',
@@ -192,7 +192,7 @@ export const copy = {
     passwordMismatch: 'The passwords do not match.',
     consentRequired: 'Confirm that you are 18 and accept the terms.',
     authUnavailable:
-      'Sign-up and sign-in are unavailable because Supabase is not configured.',
+      'Sign-up and sign-in are unavailable because the API is not configured.',
     authError: 'The request could not be completed. Please try again.',
     onboardingTitle: 'Start with what matters',
     onboardingDescription:

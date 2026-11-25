@@ -14,40 +14,24 @@ import {
 } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  getGetConnectionsQueryKey,
+  getGetConversationMessagesQueryKey,
+  getGetConversationsQueryKey,
+  useBlockConversationParticipant,
+  useGetConversationMessages,
+  useGetConversations,
+  useRemoveConnection,
+  useReportConversationParticipant,
+  useSendConversationMessage,
+  type ReportInput,
+} from '@workspace/api-client-react';
 import { Notice } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useColors } from '@/hooks/useColors';
-import { getSupabaseClient, requireSupabaseClient } from '@/lib/supabase';
-
-interface MessageRow {
-  id: string;
-  sender_id: string;
-  body: string;
-  created_at: string;
-}
-
-interface ConversationDetails {
-  conversation_id: string;
-  match_id: string;
-  other_profile_id: string;
-  display_name: string;
-}
-
-async function loadMessages(conversationId: string): Promise<MessageRow[]> {
-  const supabase = requireSupabaseClient();
-  const { data, error } = await supabase
-    .from('messages')
-    .select('id, sender_id, body, created_at')
-    .eq('conversation_id', conversationId)
-    .is('deleted_at', null)
-    .order('created_at', { ascending: true })
-    .limit(200);
-  if (error) throw error;
-  return (data ?? []) as MessageRow[];
-}
 
 export default function ConversationScreen() {
   const colors = useColors();
@@ -57,6 +41,7 @@ export default function ConversationScreen() {
   const { user, loading: authLoading } = useAuth();
   const params = useLocalSearchParams<{
     conversationId: string;
+    matchId?: string;
     name?: string;
     otherProfileId?: string;
   }>();
@@ -67,83 +52,57 @@ export default function ConversationScreen() {
     ? params.otherProfileId[0]
     : params.otherProfileId;
   const displayName = Array.isArray(params.name) ? params.name[0] : params.name;
-  const conversationDetails = useQuery({
-    queryKey: ['conversation-details', conversationId],
-    queryFn: async () => {
-      const supabase = requireSupabaseClient();
-      const { data, error } = await supabase.rpc('get_my_conversations');
-      if (error) throw error;
-      return (
-        ((data ?? []) as ConversationDetails[]).find(
-          (item) => item.conversation_id === conversationId,
-        ) ?? null
-      );
+  const matchIdParam = Array.isArray(params.matchId)
+    ? params.matchId[0]
+    : params.matchId;
+  const conversations = useGetConversations({
+    query: {
+      enabled: Boolean(user),
+      staleTime: 30_000,
     },
-    enabled: Boolean(user && conversationId),
-    staleTime: 30_000,
   });
+  const conversationDetails = conversations.data?.find(
+    (item) => item.id === conversationId,
+  );
+  const matchId = matchIdParam ?? conversationDetails?.matchId;
   const resolvedOtherProfileId =
-    conversationDetails.data?.other_profile_id ?? otherProfileId;
+    conversationDetails?.otherProfile.id ?? otherProfileId;
   const resolvedDisplayName =
-    conversationDetails.data?.display_name ?? displayName;
+    conversationDetails?.otherProfile.displayName ?? displayName;
   const [draft, setDraft] = React.useState('');
   const [reportDescription, setReportDescription] = React.useState('');
   const [reportVisible, setReportVisible] = React.useState(false);
   const [sending, setSending] = React.useState(false);
   const [actionPending, setActionPending] = React.useState(false);
-  const messages = useQuery({
-    queryKey: ['conversation-messages', conversationId],
-    queryFn: () => loadMessages(conversationId),
-    enabled: Boolean(user && conversationId),
-    staleTime: 0,
+  const messages = useGetConversationMessages(conversationId ?? '', {
+    query: {
+      enabled: Boolean(user && conversationId),
+      refetchInterval: 5_000,
+      staleTime: 0,
+    },
   });
-
-  React.useEffect(() => {
-    const supabase = getSupabaseClient();
-    if (!supabase || !conversationId) return;
-    const channel = supabase
-      .channel(`messages-${conversationId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'messages',
-          filter: `conversation_id=eq.${conversationId}`,
-        },
-        () => {
-          void queryClient.invalidateQueries({
-            queryKey: ['conversation-messages', conversationId],
-          });
-          void queryClient.invalidateQueries({
-            queryKey: ['my-conversations'],
-          });
-        },
-      )
-      .subscribe();
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [conversationId, queryClient]);
+  const sendMutation = useSendConversationMessage();
+  const blockMutation = useBlockConversationParticipant();
+  const reportMutation = useReportConversationParticipant();
+  const unmatchMutation = useRemoveConnection();
 
   const sendMessage = async () => {
     const body = draft.trim();
     if (!body || !user || !conversationId || sending) return;
     setSending(true);
     try {
-      const supabase = requireSupabaseClient();
-      const { error } = await supabase.from('messages').insert({
-        conversation_id: conversationId,
-        sender_id: user.id,
-        body,
+      await sendMutation.mutateAsync({
+        conversationId,
+        data: { body },
       });
-      if (error) throw error;
       setDraft('');
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: ['conversation-messages', conversationId],
+          queryKey: getGetConversationMessagesQueryKey(conversationId),
         }),
-        queryClient.invalidateQueries({ queryKey: ['my-conversations'] }),
+        queryClient.invalidateQueries({
+          queryKey: getGetConversationsQueryKey(),
+        }),
       ]);
     } catch {
       Alert.alert(t('unavailableTitle'), t('messageFailed'));
@@ -152,20 +111,20 @@ export default function ConversationScreen() {
     }
   };
 
-  const submitReport = async (category: string) => {
-    if (!resolvedOtherProfileId) {
+  const submitReport = async (category: ReportInput['category']) => {
+    if (!conversationId) {
       Alert.alert(t('unavailableTitle'), t('actionFailed'));
       return;
     }
     setActionPending(true);
     try {
-      const supabase = requireSupabaseClient();
-      const { error } = await supabase.rpc('submit_report', {
-        p_reported_user_id: resolvedOtherProfileId,
-        p_category: category,
-        p_description: reportDescription.trim(),
+      await reportMutation.mutateAsync({
+        conversationId,
+        data: {
+          category,
+          description: reportDescription.trim() || undefined,
+        },
       });
-      if (error) throw error;
       setReportVisible(false);
       setReportDescription('');
       Alert.alert(t('reportSubmitted'));
@@ -179,20 +138,15 @@ export default function ConversationScreen() {
   const showReportOptions = () => setReportVisible(true);
 
   const blockPerson = async () => {
-    if (!user || !resolvedOtherProfileId) return;
+    if (!user || !conversationId) return;
     setActionPending(true);
     try {
-      const supabase = requireSupabaseClient();
-      const { error } = await supabase.from('blocks').insert({
-        blocker_id: user.id,
-        blocked_id: resolvedOtherProfileId,
-      });
-      if (error && error.code !== '23505') throw error;
+      await blockMutation.mutateAsync({ conversationId });
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['my-connections'] }),
-        queryClient.invalidateQueries({ queryKey: ['my-conversations'] }),
+        queryClient.invalidateQueries({ queryKey: getGetConnectionsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetConversationsQueryKey() }),
         queryClient.invalidateQueries({
-          queryKey: ['conversation-messages', conversationId],
+          queryKey: getGetConversationMessagesQueryKey(conversationId),
         }),
       ]);
       router.replace('/(tabs)/messages');
@@ -206,16 +160,11 @@ export default function ConversationScreen() {
   const unmatch = async () => {
     setActionPending(true);
     try {
-      const supabase = requireSupabaseClient();
-      const conversation = conversationDetails.data;
-      if (!conversation) throw new Error('MATCH_NOT_FOUND');
-      const { error: endError } = await supabase.rpc('end_match', {
-        p_match_id: conversation.match_id,
-      });
-      if (endError) throw endError;
+      if (!matchId) throw new Error('MATCH_NOT_FOUND');
+      await unmatchMutation.mutateAsync({ matchId });
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['my-connections'] }),
-        queryClient.invalidateQueries({ queryKey: ['my-conversations'] }),
+        queryClient.invalidateQueries({ queryKey: getGetConnectionsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetConversationsQueryKey() }),
       ]);
       router.replace('/(tabs)/messages');
     } catch {
@@ -372,7 +321,9 @@ export default function ConversationScreen() {
                 key={option.category}
                 accessibilityRole="button"
                 disabled={actionPending}
-                onPress={() => void submitReport(option.category)}
+                onPress={() =>
+                  void submitReport(option.category as ReportInput['category'])
+                }
                 style={({ pressed }) => [
                   styles.reportOption,
                   { borderColor: colors.border },
@@ -417,7 +368,7 @@ export default function ConversationScreen() {
             { paddingBottom: 18, flexGrow: messages.data?.length ? undefined : 1 },
           ]}
           renderItem={({ item }) => {
-            const mine = item.sender_id === user.id;
+            const mine = item.senderId === user.id;
             return (
               <View
                 style={[

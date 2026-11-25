@@ -1,0 +1,169 @@
+import { Router, type IRouter } from "express";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  or,
+} from "drizzle-orm";
+import {
+  conversationsTable,
+  db,
+  matchesTable,
+  usersTable,
+} from "@workspace/db";
+import {
+  GetConnectionsResponse,
+  RemoveConnectionParams,
+  RemoveConnectionResponse,
+} from "@workspace/api-zod";
+import {
+  canUseDatingFeatures,
+  isBlockedBetween,
+  toDiscoveryProfile,
+} from "../lib/dating";
+import { validateResponse } from "../lib/response";
+import { requireAuth } from "../middlewares/auth";
+
+const router: IRouter = Router();
+
+router.get("/connections", requireAuth, async (req, res): Promise<void> => {
+  const viewerId = req.auth!.userId;
+  const [viewer] = await db
+    .select()
+    .from(usersTable)
+    .where(eq(usersTable.id, viewerId))
+    .limit(1);
+  if (!viewer || !canUseDatingFeatures(viewer)) {
+    res.status(403).json({ error: "Complete verification to view connections." });
+    return;
+  }
+
+  const matches = await db
+    .select()
+    .from(matchesTable)
+    .where(
+      and(
+        eq(matchesTable.status, "ACTIVE"),
+        or(
+          eq(matchesTable.userA, viewerId),
+          eq(matchesTable.userB, viewerId),
+        ),
+      ),
+    )
+    .orderBy(desc(matchesTable.createdAt))
+    .limit(100);
+  if (matches.length === 0) {
+    res.json(validateResponse(GetConnectionsResponse, []));
+    return;
+  }
+
+  const otherIds = matches.map((match) =>
+    match.userA === viewerId ? match.userB : match.userA,
+  );
+  const matchIds = matches.map((match) => match.id);
+  const [otherUsers, conversations] = await Promise.all([
+    db
+      .select({
+        id: usersTable.id,
+        displayName: usersTable.displayName,
+        dateOfBirth: usersTable.dateOfBirth,
+        showAge: usersTable.showAge,
+        city: usersTable.city,
+        showCity: usersTable.showCity,
+        bio: usersTable.bio,
+        relationshipIntentions: usersTable.relationshipIntentions,
+        interests: usersTable.interests,
+        verificationStatus: usersTable.verificationStatus,
+      })
+      .from(usersTable)
+      .where(inArray(usersTable.id, otherIds)),
+    db
+      .select()
+      .from(conversationsTable)
+      .where(
+        and(
+          inArray(conversationsTable.matchId, matchIds),
+          isNull(conversationsTable.deletedAt),
+        ),
+      ),
+  ]);
+  const otherById = new Map(otherUsers.map((user) => [user.id, user]));
+  const conversationByMatch = new Map(
+    conversations.map((conversation) => [conversation.matchId, conversation]),
+  );
+  const blockedPairs = await Promise.all(
+    otherIds.map(async (otherId) => [
+      otherId,
+      await isBlockedBetween(viewerId, otherId),
+    ] as const),
+  );
+  const blockedIds = new Set(
+    blockedPairs.filter(([, blocked]) => blocked).map(([otherId]) => otherId),
+  );
+
+  const results = matches.flatMap((match) => {
+    const profileId = match.userA === viewerId ? match.userB : match.userA;
+    const profile = otherById.get(profileId);
+    const conversation = conversationByMatch.get(match.id);
+    if (
+      !profile ||
+      profile.verificationStatus !== "VERIFIED" ||
+      blockedIds.has(profileId) ||
+      !conversation
+    ) {
+      return [];
+    }
+    return [
+      {
+        matchId: match.id,
+        conversationId: conversation.id,
+        profile: toDiscoveryProfile(profile, "WITHIN_YOUR_PREFERENCES"),
+        connectedAt: match.createdAt,
+      },
+    ];
+  });
+
+  res.json(validateResponse(GetConnectionsResponse, results));
+});
+
+router.delete(
+  "/connections/:matchId",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const params = RemoveConnectionParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: "Invalid connection." });
+      return;
+    }
+    const viewerId = req.auth!.userId;
+    const [updated] = await db
+      .update(matchesTable)
+      .set({ status: "UNMATCHED", updatedAt: new Date() })
+      .where(
+        and(
+          eq(matchesTable.id, params.data.matchId),
+          eq(matchesTable.status, "ACTIVE"),
+          or(
+            eq(matchesTable.userA, viewerId),
+            eq(matchesTable.userB, viewerId),
+          ),
+        ),
+      )
+      .returning({ id: matchesTable.id });
+
+    if (!updated) {
+      res.status(404).json({ error: "Connection is unavailable." });
+      return;
+    }
+    await db
+      .update(conversationsTable)
+      .set({ deletedAt: new Date() })
+      .where(eq(conversationsTable.matchId, updated.id));
+
+    res.json(validateResponse(RemoveConnectionResponse, { ok: true }));
+  },
+);
+
+export default router;

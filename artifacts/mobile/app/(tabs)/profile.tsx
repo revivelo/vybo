@@ -33,7 +33,7 @@ export default function ProfileScreen() {
         </View>
         <View style={styles.profileText}>
           <Text style={[styles.name, { color: colors.foreground }]}>
-            {profile?.displayName || String(user?.user_metadata?.display_name ?? '')}
+            {profile?.displayName ?? ''}
           </Text>
           <Text style={[styles.email, { color: colors.mutedForeground }]}>
             {user?.email}

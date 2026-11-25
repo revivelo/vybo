@@ -17,7 +17,7 @@ import {
   PageTitle,
   SelectableChip,
 } from '@/components/ui';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, type OnboardingProfileInput } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useColors } from '@/hooks/useColors';
 
@@ -31,13 +31,15 @@ const intentionOptions = [
 export default function OnboardingScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { user, completeOnboarding } = useAuth();
+  const { user, profile, completeOnboarding } = useAuth();
   const { t } = useLocale();
   const [displayName, setDisplayName] = useState(
-    String(user?.user_metadata?.display_name ?? ''),
+    profile?.displayName ?? '',
   );
   const [bio, setBio] = useState('');
-  const [intentions, setIntentions] = useState<string[]>([]);
+  const [intentions, setIntentions] = useState<
+    OnboardingProfileInput['relationshipIntentions']
+  >([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const topInset =
@@ -49,7 +51,9 @@ export default function OnboardingScreen() {
     return <Redirect href="/(auth)/welcome" />;
   }
 
-  const toggleIntention = (value: string) => {
+  const toggleIntention = (
+    value: OnboardingProfileInput['relationshipIntentions'][number],
+  ) => {
     setIntentions((current) =>
       current.includes(value)
         ? current.filter((item) => item !== value)

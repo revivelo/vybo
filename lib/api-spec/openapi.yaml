@@ -1,15 +1,26 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: REST API for the Vínculo mobile app
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Account registration, login, and session management
+  - name: profile
+    description: Private account profile
+  - name: discovery
+    description: Verified profile recommendations and decisions
+  - name: connections
+    description: Mutual connections
+  - name: messaging
+    description: Conversations and messages
+  - name: safety
+    description: Blocking and reporting
 paths:
   /healthz:
     get:
@@ -24,13 +35,783 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /auth/register:
+    post:
+      operationId: registerUser
+      tags: [auth]
+      summary: Create an adult account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegistrationInput"
+      responses:
+        "201":
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /auth/login:
+    post:
+      operationId: loginUser
+      tags: [auth]
+      summary: Sign in to an account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Authenticated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/refresh:
+    post:
+      operationId: refreshSession
+      tags: [auth]
+      summary: Rotate session tokens
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshInput"
+      responses:
+        "200":
+          description: Refreshed authenticated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /auth/logout:
+    post:
+      operationId: logoutUser
+      tags: [auth]
+      summary: Revoke a refresh session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshInput"
+      responses:
+        "200":
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
+  /auth/me:
+    get:
+      operationId: getCurrentUser
+      tags: [auth]
+      summary: Get the signed-in profile
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /profile:
+    get:
+      operationId: getProfile
+      tags: [profile]
+      summary: Get the signed-in profile
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    patch:
+      operationId: updateProfile
+      tags: [profile]
+      summary: Update profile details
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileUpdate"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /profile/onboarding:
+    patch:
+      operationId: completeOnboarding
+      tags: [profile]
+      summary: Complete first profile setup
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OnboardingInput"
+      responses:
+        "200":
+          description: Completed profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /discover:
+    get:
+      operationId: getDiscoverProfiles
+      tags: [discovery]
+      summary: List verified profile recommendations
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 30
+            default: 12
+      responses:
+        "200":
+          description: Recommendations for the signed-in user
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DiscoveryProfile"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /discover/{profileId}/decision:
+    post:
+      operationId: decideOnProfile
+      tags: [discovery]
+      summary: Like or pass on a recommendation
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProfileId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecisionInput"
+      responses:
+        "200":
+          description: Recorded decision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /connections:
+    get:
+      operationId: getConnections
+      tags: [connections]
+      summary: List mutual connections
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The user's current connections
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Connection"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /connections/{matchId}:
+    delete:
+      operationId: removeConnection
+      tags: [connections]
+      summary: End a mutual connection
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: matchId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Connection ended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /conversations:
+    get:
+      operationId: getConversations
+      tags: [messaging]
+      summary: List conversations
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The user's conversations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Conversation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /conversations/{conversationId}/messages:
+    get:
+      operationId: getConversationMessages
+      tags: [messaging]
+      summary: List messages in a conversation
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Conversation messages
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Message"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: sendConversationMessage
+      tags: [messaging]
+      summary: Send a message
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageInput"
+      responses:
+        "201":
+          description: Sent message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /conversations/{conversationId}/block:
+    post:
+      operationId: blockConversationParticipant
+      tags: [safety]
+      summary: Block the other participant
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Participant blocked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /conversations/{conversationId}/report:
+    post:
+      operationId: reportConversationParticipant
+      tags: [safety]
+      summary: Report the other participant
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportInput"
+      responses:
+        "201":
+          description: Report created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportReceipt"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ProfileId:
+      name: profileId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    Forbidden:
+      description: Verification or permission is required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    NotFound:
+      description: Resource unavailable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    Conflict:
+      description: Account already exists
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
   schemas:
     HealthStatus:
       type: object
       properties:
         status:
           type: string
+      required: [status]
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+    ActionResult:
+      type: object
+      properties:
+        ok:
+          type: boolean
+      required: [ok]
+    VerificationStatus:
+      type: string
+      enum: [NOT_STARTED, PENDING, VERIFIED, FAILED, EXPIRED, MANUAL_REVIEW]
+    ReportCategory:
+      type: string
+      enum: [FAKE_PROFILE, IMPERSONATION, SCAM, HARASSMENT, INAPPROPRIATE_CONTENT, THREATS, UNDERAGE, SPAM, OTHER]
+    Profile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        dateOfBirth:
+          type: string
+          format: date
+        bio:
+          type: string
+        relationshipIntentions:
+          type: array
+          items:
+            type: string
+        interests:
+          type: array
+          items:
+            type: string
+        city:
+          type: ["string", "null"]
+        showAge:
+          type: boolean
+        showCity:
+          type: boolean
+        onboardingCompleted:
+          type: boolean
+        verificationStatus:
+          $ref: "#/components/schemas/VerificationStatus"
+        visibility:
+          type: string
+          enum: [ACTIVE, PAUSED, HIDDEN]
       required:
-        - status
-
+        - id
+        - email
+        - displayName
+        - dateOfBirth
+        - bio
+        - relationshipIntentions
+        - interests
+        - city
+        - showAge
+        - showCity
+        - onboardingCompleted
+        - verificationStatus
+        - visibility
+    AuthSession:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        accessTokenExpiresAt:
+          type: string
+          format: date-time
+        profile:
+          $ref: "#/components/schemas/Profile"
+      required: [accessToken, refreshToken, accessTokenExpiresAt, profile]
+    RegistrationInput:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 10
+          maxLength: 128
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 40
+        dateOfBirth:
+          type: string
+          format: date
+        acceptAdultTerms:
+          type: boolean
+        acceptTerms:
+          type: boolean
+      required: [email, password, displayName, dateOfBirth, acceptAdultTerms, acceptTerms]
+    LoginInput:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required: [email, password]
+    RefreshInput:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          minLength: 32
+          maxLength: 256
+      required: [refreshToken]
+    OnboardingInput:
+      type: object
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 40
+        bio:
+          type: string
+          maxLength: 300
+        relationshipIntentions:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            type: string
+            enum: [relationship, dating, friendship, companionship]
+        interests:
+          type: array
+          maxItems: 12
+          items:
+            type: string
+            maxLength: 32
+        city:
+          type: ["string", "null"]
+          maxLength: 80
+        showAge:
+          type: boolean
+        showCity:
+          type: boolean
+      required: [displayName, bio, relationshipIntentions]
+    ProfileUpdate:
+      type: object
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 40
+        bio:
+          type: string
+          maxLength: 300
+        relationshipIntentions:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            type: string
+            enum: [relationship, dating, friendship, companionship]
+        interests:
+          type: array
+          maxItems: 12
+          items:
+            type: string
+            maxLength: 32
+        city:
+          type: ["string", "null"]
+          maxLength: 80
+        showAge:
+          type: boolean
+        showCity:
+          type: boolean
+        visibility:
+          type: string
+          enum: [ACTIVE, PAUSED, HIDDEN]
+    DiscoveryProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        age:
+          type: ["integer", "null"]
+        city:
+          type: ["string", "null"]
+        bio:
+          type: string
+        relationshipIntentions:
+          type: array
+          items:
+            type: string
+        interests:
+          type: array
+          items:
+            type: string
+        photoUrl:
+          type: ["string", "null"]
+          format: uri
+        verified:
+          type: boolean
+        recommendationReason:
+          type: string
+          enum: [SIMILAR_INTENTIONS, SHARED_INTERESTS, WITHIN_YOUR_PREFERENCES]
+      required:
+        - id
+        - displayName
+        - age
+        - city
+        - bio
+        - relationshipIntentions
+        - interests
+        - photoUrl
+        - verified
+        - recommendationReason
+    DecisionInput:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum: [LIKE, PASS]
+      required: [decision]
+    DecisionResult:
+      type: object
+      properties:
+        matched:
+          type: boolean
+      required: [matched]
+    Connection:
+      type: object
+      properties:
+        matchId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        profile:
+          $ref: "#/components/schemas/DiscoveryProfile"
+        connectedAt:
+          type: string
+          format: date-time
+      required: [matchId, conversationId, profile, connectedAt]
+    Conversation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        matchId:
+          type: string
+          format: uuid
+        otherProfile:
+          $ref: "#/components/schemas/DiscoveryProfile"
+        lastMessage:
+          type: ["string", "null"]
+        lastMessageAt:
+          type: ["string", "null"]
+          format: date-time
+      required: [id, matchId, otherProfile, lastMessage, lastMessageAt]
+    Message:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        senderId:
+          type: string
+          format: uuid
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, conversationId, senderId, body, createdAt]
+    MessageInput:
+      type: object
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 4000
+      required: [body]
+    ReportInput:
+      type: object
+      properties:
+        category:
+          $ref: "#/components/schemas/ReportCategory"
+        description:
+          type: string
+          maxLength: 2000
+      required: [category]
+    ReportReceipt:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [OPEN]
+      required: [id, status]
