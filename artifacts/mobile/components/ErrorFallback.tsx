@@ -9,17 +9,35 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useColors } from '@/hooks/useColors';
 import { Feather } from '@expo/vector-icons';
 import { reloadAppAsync } from 'expo';
+import { useColors } from '@/hooks/useColors';
 
 export type ErrorFallbackProps = {
   error: Error;
   resetError: () => void;
 };
 
+const FALLBACK_COLORS = {
+  background: '#0B0F17',
+  foreground: '#F8FAFC',
+  mutedForeground: '#94A3B8',
+  primary: '#6366F1',
+  primaryForeground: '#FFFFFF',
+  card: '#131A26',
+  border: '#1E293B',
+};
+
+function useSafeColors() {
+  try {
+    return useColors();
+  } catch {
+    return FALLBACK_COLORS;
+  }
+}
+
 export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
-  const colors = useColors();
+  const colors = useSafeColors();
   const insets = useSafeAreaInsets();
 
   const [isModalVisible, setIsModalVisible] = useState(false);

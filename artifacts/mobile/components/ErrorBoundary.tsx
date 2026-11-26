@@ -4,14 +4,11 @@ import { ErrorFallback, ErrorFallbackProps } from '@/components/ErrorFallback';
 export type ErrorBoundaryProps = PropsWithChildren<{
   FallbackComponent?: ComponentType<ErrorFallbackProps>;
   onError?: (error: Error, stackTrace: string) => void;
+  resetKeys?: ReadonlyArray<unknown>;
 }>;
 
 type ErrorBoundaryState = { error: Error | null };
 
-/**
- * This is a special case for for using the class components. Error boundaries must be class components because React only provides error boundary functionality through lifecycle methods (componentDidCatch and getDerivedStateFromError) which are not available in functional components.
- * https://react.dev/reference/react/Component#catching-rendering-errors-with-an-error-boundary
- */
 export class ErrorBoundary extends Component<
   ErrorBoundaryProps,
   ErrorBoundaryState
@@ -28,7 +25,23 @@ export class ErrorBoundary extends Component<
     return { error };
   }
 
+  componentDidUpdate(prevProps: ErrorBoundaryProps): void {
+    if (!this.state.error || !this.props.resetKeys || !prevProps.resetKeys) {
+      return;
+    }
+
+    const hasChanged =
+      this.props.resetKeys.length !== prevProps.resetKeys.length ||
+      this.props.resetKeys.some((key, index) => key !== prevProps.resetKeys![index]);
+
+    if (hasChanged) {
+      this.setState({ error: null });
+    }
+  }
+
   componentDidCatch(error: Error, info: { componentStack: string }): void {
+    console.error('[ErrorBoundary]', error.message, info.componentStack);
+
     if (typeof this.props.onError === 'function') {
       this.props.onError(error, info.componentStack);
     }
