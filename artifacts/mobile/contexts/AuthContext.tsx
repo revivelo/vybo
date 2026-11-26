@@ -14,18 +14,18 @@ import {
   storeAuthSession,
 } from '@/lib/token-storage';
 
-export interface AuthUser {
-  id: string;
-  email?: string | null;
-  displayName?: string | null;
-}
-
 export interface AuthProfile {
-  id?: string;
-  userId?: string;
-  displayName?: string | null;
+  id: string;
+  email: string;
+  displayName: string;
+  dateOfBirth?: string | null;
   bio?: string | null;
-  intentions?: string[];
+  relationshipIntentions?: string[];
+  interests?: string[];
+  city?: string | null;
+  showAge?: boolean;
+  showCity?: boolean;
+  onboardingCompleted?: boolean;
   verificationStatus?:
     | 'UNVERIFIED'
     | 'PENDING'
@@ -33,7 +33,10 @@ export interface AuthProfile {
     | 'FAILED'
     | 'EXPIRED'
     | string;
+  visibility?: string;
 }
+
+export type AuthUser = AuthProfile;
 
 export interface AuthSession {
   accessToken: string;
@@ -42,13 +45,15 @@ export interface AuthSession {
 }
 
 interface AuthContextValue {
+  configured: boolean;
   user: AuthUser | null;
   session: AuthSession | null;
   profile: AuthProfile | null;
   isLoading: boolean;
+  signIn: (email: string, password: string) => Promise<void>;
+  signUp: (payload: Record<string, unknown>) => Promise<void>;
   setSessionData: (
     nextSession: AuthSession | null,
-    nextUser?: AuthUser | null,
     nextProfile?: AuthProfile | null,
   ) => Promise<void>;
   refreshProfile: () => Promise<AuthProfile | null>;
@@ -57,8 +62,11 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const FALLBACK_DOMAIN = 'trust-dating-platform--felomanooficial.replit.app';
+
 function getApiBaseUrl(): string {
-  const domain = process.env.EXPO_PUBLIC_DOMAIN?.trim() ?? '';
+  const domain =
+    process.env.EXPO_PUBLIC_DOMAIN?.trim() || FALLBACK_DOMAIN;
   if (!domain) return '';
   if (domain.startsWith('http://') || domain.startsWith('https://')) {
     return domain.replace(/\/+$/, '');
@@ -67,46 +75,56 @@ function getApiBaseUrl(): string {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const apiBase = getApiBaseUrl();
+  const configured = Boolean(apiBase);
+
   const [user, setUser] = useState<AuthUser | null>(null);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [profile, setProfile] = useState<AuthProfile | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  const fetchCurrentState = useCallback(async (accessToken: string | null) => {
-    const apiBase = getApiBaseUrl();
-    if (!apiBase || !accessToken) {
-      setUser(null);
-      setProfile(null);
-      return null;
-    }
-
-    try {
-      const response = await fetch(`${apiBase}/api/auth/me`, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
-      });
-
-      if (!response.ok) {
+  const fetchCurrentState = useCallback(
+    async (accessToken: string | null) => {
+      if (!apiBase || !accessToken) {
+        setUser(null);
+        setProfile(null);
         return null;
       }
 
-      const data = (await response.json()) as {
-        user?: AuthUser | null;
-        profile?: AuthProfile | null;
-      };
+      try {
+        const response = await fetch(`${apiBase}/api/auth/me`, {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+        });
 
-      const nextUser = data.user ?? null;
-      const nextProfile = data.profile ?? null;
-      setUser(nextUser);
-      setProfile(nextProfile);
-      return nextProfile;
-    } catch {
-      return null;
-    }
-  }, []);
+        if (!response.ok) {
+          if (response.status === 401) {
+            await clearStoredAuthSession();
+            setSession(null);
+            setUser(null);
+            setProfile(null);
+          }
+          return null;
+        }
+
+        // GET /api/auth/me devuelve directamente publicProfile(user)
+        const data = (await response.json()) as AuthProfile & {
+          profile?: AuthProfile | null;
+        };
+
+        const resolvedProfile = data?.id ? data : data?.profile ?? null;
+        setUser(resolvedProfile);
+        setProfile(resolvedProfile);
+        return resolvedProfile;
+      } catch {
+        return null;
+      }
+    },
+    [apiBase],
+  );
 
   useEffect(() => {
     let active = true;
@@ -145,7 +163,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const setSessionData = useCallback(
     async (
       nextSession: AuthSession | null,
-      nextUser?: AuthUser | null,
       nextProfile?: AuthProfile | null,
     ) => {
       if (nextSession?.accessToken) {
@@ -157,9 +174,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             new Date(Date.now() + 60 * 60 * 1000).toISOString(),
         });
         setSession(nextSession);
-        if (nextUser !== undefined) setUser(nextUser);
-        if (nextProfile !== undefined) setProfile(nextProfile);
-        if (nextUser === undefined || nextProfile === undefined) {
+
+        if (nextProfile) {
+          setUser(nextProfile);
+          setProfile(nextProfile);
+        } else {
           await fetchCurrentState(nextSession.accessToken);
         }
       } else {
@@ -172,29 +191,117 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [fetchCurrentState],
   );
 
+  const handleAuthResponse = useCallback(
+    async (response: Response) => {
+      const payload = (await response.json()) as {
+        error?: string;
+        accessToken?: string;
+        refreshToken?: string;
+        accessTokenExpiresAt?: string;
+        profile?: AuthProfile | null;
+      };
+
+      if (!response.ok) {
+        throw new Error(payload.error || 'Authentication failed');
+      }
+
+      if (!payload.accessToken) {
+        throw new Error('Missing access token in auth response');
+      }
+
+      await setSessionData(
+        {
+          accessToken: payload.accessToken,
+          refreshToken: payload.refreshToken,
+          accessTokenExpiresAt: payload.accessTokenExpiresAt,
+        },
+        payload.profile ?? null,
+      );
+    },
+    [setSessionData],
+  );
+
+  const signIn = useCallback(
+    async (email: string, password: string) => {
+      if (!apiBase) {
+        throw new Error('API not configured');
+      }
+      const response = await fetch(`${apiBase}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      });
+      await handleAuthResponse(response);
+    },
+    [apiBase, handleAuthResponse],
+  );
+
+  const signUp = useCallback(
+    async (body: Record<string, unknown>) => {
+      if (!apiBase) {
+        throw new Error('API not configured');
+      }
+      const response = await fetch(`${apiBase}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      await handleAuthResponse(response);
+    },
+    [apiBase, handleAuthResponse],
+  );
+
   const refreshProfile = useCallback(async () => {
     const token = session?.accessToken ?? (await getStoredAccessToken());
     return fetchCurrentState(token ?? null);
   }, [fetchCurrentState, session?.accessToken]);
 
   const signOut = useCallback(async () => {
-    await clearStoredAuthSession();
-    setSession(null);
-    setUser(null);
-    setProfile(null);
-  }, []);
+    try {
+      const refreshToken =
+        session?.refreshToken ?? (await getStoredRefreshToken());
+      if (apiBase && refreshToken) {
+        await fetch(`${apiBase}/api/auth/logout`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        });
+      }
+    } catch {
+      // Ignoramos fallos de red al cerrar sesión local
+    } finally {
+      await clearStoredAuthSession();
+      setSession(null);
+      setUser(null);
+      setProfile(null);
+    }
+  }, [apiBase, session?.refreshToken]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
+      configured,
       user,
       session,
       profile,
       isLoading,
+      signIn,
+      signUp,
       setSessionData,
       refreshProfile,
       signOut,
     }),
-    [user, session, profile, isLoading, setSessionData, refreshProfile, signOut],
+    [
+      configured,
+      user,
+      session,
+      profile,
+      isLoading,
+      signIn,
+      signUp,
+      setSessionData,
+      refreshProfile,
+      signOut,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

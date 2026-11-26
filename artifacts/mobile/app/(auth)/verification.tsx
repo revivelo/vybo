@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton, Notice, PageTitle } from '@/components/ui';
@@ -52,13 +53,98 @@ const FAILURE_MESSAGES: Record<string, string> = {
     'La sesión de comprobación no es válida. Inténtalo de nuevo.',
 };
 
+const FALLBACK_DOMAIN = 'trust-dating-platform--felomanooficial.replit.app';
+
 function getApiBaseUrl(): string {
-  const domain = process.env.EXPO_PUBLIC_DOMAIN?.trim() ?? '';
+  const domain =
+    process.env.EXPO_PUBLIC_DOMAIN?.trim() || FALLBACK_DOMAIN;
   if (!domain) return '';
   if (domain.startsWith('http://') || domain.startsWith('https://')) {
     return domain.replace(/\/+$/, '');
   }
   return `https://${domain.replace(/\/+$/, '')}`;
+}
+
+function captureWebVideoBase64(): string | null {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') {
+    return null;
+  }
+  const videos = Array.from(document.querySelectorAll('video'));
+  const activeVideo =
+    videos.find((v) => v.readyState >= 2 && v.videoWidth > 0 && v.videoHeight > 0) ??
+    videos[0];
+  if (!activeVideo) return null;
+
+  const width = activeVideo.videoWidth || 640;
+  const height = activeVideo.videoHeight || 480;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.drawImage(activeVideo, 0, 0, width, height);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.5);
+  const commaIdx = dataUrl.indexOf(',');
+  return commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : null;
+}
+
+async function snapBase64Frame(
+  cameraRef: React.RefObject<CameraView | null>,
+): Promise<string> {
+  if (Platform.OS === 'web') {
+    if (cameraRef.current && typeof cameraRef.current.takePictureAsync === 'function') {
+      try {
+        const photo = await cameraRef.current.takePictureAsync({
+          base64: true,
+          quality: 0.45,
+        });
+        if (photo?.base64) return photo.base64;
+      } catch {
+        // Fallback al elemento <video> en web
+      }
+    }
+    const webBase64 = captureWebVideoBase64();
+    if (webBase64) return webBase64;
+    throw new Error('No se pudo capturar la imagen desde la cámara web.');
+  }
+
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const currentCam = cameraRef.current;
+    if (!currentCam || typeof currentCam.takePictureAsync !== 'function') {
+      lastError = new Error('La cámara no está lista todavía.');
+      await new Promise((r) => setTimeout(r, 250));
+      continue;
+    }
+
+    try {
+      const photo = await currentCam.takePictureAsync({
+        base64: true,
+        quality: 0.45,
+      });
+
+      if (photo?.base64) {
+        return photo.base64;
+      }
+
+      if (photo?.uri) {
+        const fileBase64 = await FileSystem.readAsStringAsync(photo.uri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        if (fileBase64) return fileBase64;
+      }
+
+      lastError = new Error('No se obtuvo imagen de la cámara.');
+    } catch (err) {
+      lastError = err;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('No se pudo capturar la imagen.');
 }
 
 export default function VerificationScreen() {
@@ -72,20 +158,13 @@ export default function VerificationScreen() {
   const [step, setStep] = useState<'IDLE' | 'CHALLENGE' | 'SUBMITTING'>('IDLE');
   const [challenge, setChallenge] = useState<ChallengeResponse | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
+  const [isCapturing, setIsCapturing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const topInset =
     Platform.OS === 'web' ? Math.max(insets.top, 67) : insets.top;
   const bottomInset =
     Platform.OS === 'web' ? Math.max(insets.bottom, 34) : insets.bottom;
-
-  if (!user) {
-    return <Redirect href="/(auth)/welcome" />;
-  }
-
-  if (profile?.verificationStatus === 'VERIFIED') {
-    return <Redirect href="/(tabs)" />;
-  }
 
   const startRealCheck = useCallback(async () => {
     setErrorMessage(null);
@@ -121,7 +200,7 @@ export default function VerificationScreen() {
       }
 
       setChallenge(payload);
-      setCameraReady(false);
+      setCameraReady(Platform.OS === 'web');
       setStep('CHALLENGE');
     } catch (error) {
       setStep('IDLE');
@@ -134,7 +213,7 @@ export default function VerificationScreen() {
   }, [permission?.granted, requestPermission]);
 
   const captureAndVerify = useCallback(async () => {
-    if (!challenge || !cameraRef.current || !cameraReady) return;
+    if (!challenge || isCapturing) return;
 
     const apiBase = getApiBaseUrl();
     const token = await getStoredAccessToken();
@@ -146,26 +225,17 @@ export default function VerificationScreen() {
     }
 
     setErrorMessage(null);
-    setStep('SUBMITTING');
+    setIsCapturing(true);
 
     try {
-      const beforePhoto = await cameraRef.current.takePictureAsync({
-        base64: true,
-        quality: 0.45,
-        skipProcessing: true,
-      });
+      const beforeBase64 = await snapBase64Frame(cameraRef);
 
       await new Promise((resolve) => setTimeout(resolve, 1100));
 
-      const afterPhoto = await cameraRef.current.takePictureAsync({
-        base64: true,
-        quality: 0.45,
-        skipProcessing: true,
-      });
+      const afterBase64 = await snapBase64Frame(cameraRef);
 
-      if (!beforePhoto?.base64 || !afterPhoto?.base64) {
-        throw new Error('No se pudieron capturar las imágenes de la cámara.');
-      }
+      setIsCapturing(false);
+      setStep('SUBMITTING');
 
       const response = await fetch(`${apiBase}/api/verification/submit`, {
         method: 'POST',
@@ -175,8 +245,8 @@ export default function VerificationScreen() {
         },
         body: JSON.stringify({
           challengeId: challenge.challengeId,
-          beforeImageBase64: beforePhoto.base64,
-          afterImageBase64: afterPhoto.base64,
+          beforeImageBase64: beforeBase64,
+          afterImageBase64: afterBase64,
         }),
       });
 
@@ -202,6 +272,7 @@ export default function VerificationScreen() {
           'No pudimos confirmar el gesto en directo. Inténtalo de nuevo con buena iluminación.',
       );
     } catch (error) {
+      setIsCapturing(false);
       setChallenge(null);
       setStep('IDLE');
       setErrorMessage(
@@ -210,12 +281,21 @@ export default function VerificationScreen() {
           : 'Ocurrió un error durante la comprobación.',
       );
     }
-  }, [cameraReady, challenge, refreshProfile]);
+  }, [challenge, isCapturing, refreshProfile]);
 
   const handleSignOut = async () => {
     await signOut();
     router.replace('/(auth)/welcome');
   };
+
+  // Los returns condicionales siempre van DESPUÉS de todos los hooks
+  if (!user) {
+    return <Redirect href="/(auth)/welcome" />;
+  }
+
+  if (profile?.verificationStatus === 'VERIFIED') {
+    return <Redirect href="/(tabs)" />;
+  }
 
   const defaultStatusMessage =
     profile?.verificationStatus === 'PENDING'
@@ -263,14 +343,16 @@ export default function VerificationScreen() {
 
             <View style={styles.actions}>
               <AppButton
-                label="Comprobar ahora"
+                label={isCapturing ? 'Capturando...' : 'Comprobar ahora'}
                 onPress={() => void captureAndVerify()}
-                disabled={!cameraReady}
+                loading={isCapturing}
+                disabled={isCapturing || (!cameraReady && Platform.OS !== 'web')}
                 testID="verification-capture-submit"
               />
               <AppButton
                 label="Cancelar"
                 variant="secondary"
+                disabled={isCapturing}
                 onPress={() => {
                   setChallenge(null);
                   setErrorMessage(null);
