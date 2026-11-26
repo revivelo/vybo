@@ -146,8 +146,8 @@ export default function SignInScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   scroll: { flex: 1 },
-  content: { flexGrow: 1, paddingHorizontal: 24, gap: 20 },
-  heading: { gap: 10, marginTop: 8 },
+  content: { flexGrow: 1, paddingHorizontal: 22, gap: 20 },
+  heading: { gap: 10, marginTop: 9 },
   mark: {
     width: 46,
     height: 46,
@@ -156,7 +156,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 4,
   },
-  title: { fontSize: 32, lineHeight: 38, fontWeight: '700' },
+  title: { fontSize: 33, lineHeight: 39, fontWeight: '700', letterSpacing: -0.8, fontFamily: 'Georgia' },
   subtitle: { fontSize: 15, lineHeight: 22, maxWidth: 310 },
   form: { gap: 17, marginTop: 4 },
   switchRow: {

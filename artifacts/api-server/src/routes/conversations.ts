@@ -238,23 +238,74 @@ router.post(
       return;
     }
 
-    const [message] = await db
-      .insert(messagesTable)
-      .values({
-        conversationId: access.conversation.id,
-        senderId: viewerId,
-        body: body.data.body.trim(),
-      })
-      .returning();
+    const message = await db.transaction(async (tx) => {
+      const [activeMatch] = await tx
+        .select({ id: matchesTable.id })
+        .from(matchesTable)
+        .where(
+          and(
+            eq(matchesTable.id, access.match.id),
+            eq(matchesTable.status, "ACTIVE"),
+            or(
+              eq(matchesTable.userA, viewerId),
+              eq(matchesTable.userB, viewerId),
+            ),
+          ),
+        )
+        .for("update")
+        .limit(1);
+      if (!activeMatch) return null;
+
+      const [blocked] = await tx
+        .select({ id: blocksTable.id })
+        .from(blocksTable)
+        .where(
+          or(
+            and(
+              eq(blocksTable.blockerId, viewerId),
+              eq(blocksTable.blockedId, access.otherUser.id),
+            ),
+            and(
+              eq(blocksTable.blockerId, access.otherUser.id),
+              eq(blocksTable.blockedId, viewerId),
+            ),
+          ),
+        )
+        .limit(1);
+      if (blocked) return null;
+
+      const [activeConversation] = await tx
+        .select({ id: conversationsTable.id })
+        .from(conversationsTable)
+        .where(
+          and(
+            eq(conversationsTable.id, access.conversation.id),
+            eq(conversationsTable.matchId, activeMatch.id),
+            isNull(conversationsTable.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!activeConversation) return null;
+
+      const [inserted] = await tx
+        .insert(messagesTable)
+        .values({
+          conversationId: activeConversation.id,
+          senderId: viewerId,
+          body: body.data.body.trim(),
+        })
+        .returning();
+      if (!inserted) return null;
+      await tx
+        .update(matchesTable)
+        .set({ updatedAt: new Date() })
+        .where(eq(matchesTable.id, activeMatch.id));
+      return inserted;
+    });
     if (!message) {
-      res.status(500).json({ error: "Message could not be sent." });
+      res.status(404).json({ error: "Conversation is unavailable." });
       return;
     }
-
-    await db
-      .update(matchesTable)
-      .set({ updatedAt: new Date() })
-      .where(eq(matchesTable.id, access.match.id));
 
     const response = {
       id: message.id,

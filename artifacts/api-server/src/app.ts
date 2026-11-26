@@ -36,7 +36,12 @@ app.use((error: unknown, req: express.Request, res: express.Response, next: expr
     next(error);
     return;
   }
-  req.log.error({ err: error }, "Unhandled API request error");
+  req.log.error(
+    {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    },
+    "Unhandled API request error",
+  );
   res.status(500).json({ error: "The request could not be completed." });
 });
 

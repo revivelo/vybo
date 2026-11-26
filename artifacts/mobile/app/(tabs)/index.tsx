@@ -107,8 +107,13 @@ export default function DiscoverScreen() {
       </View>
 
       {recommendations.isLoading ? (
-        <View style={styles.loading}>
-          <ActivityIndicator size="large" color={colors.primary} />
+        <View style={[styles.loadingCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.skeletonPhoto, { backgroundColor: colors.secondary }]} />
+          <View style={styles.skeletonBody}>
+            <View style={[styles.skeletonLine, styles.skeletonTitle, { backgroundColor: colors.muted }]} />
+            <View style={[styles.skeletonLine, { width: '48%', backgroundColor: colors.muted }]} />
+            <View style={[styles.skeletonLine, styles.skeletonCopy, { backgroundColor: colors.muted }]} />
+          </View>
         </View>
       ) : null}
 
@@ -261,26 +266,32 @@ export default function DiscoverScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 20, gap: 18 },
+  content: { paddingTop: 16, gap: 17 },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
   heading: { flex: 1 },
-  eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.5, marginBottom: 8 },
+  eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.7, marginBottom: 8 },
   loading: { minHeight: 330, alignItems: 'center', justifyContent: 'center' },
+  loadingCard: { borderWidth: 1, borderRadius: 24, overflow: 'hidden' },
+  skeletonPhoto: { height: 330 },
+  skeletonBody: { padding: 18, gap: 12 },
+  skeletonLine: { height: 12, borderRadius: 7, width: '72%' },
+  skeletonTitle: { width: '56%', height: 19 },
+  skeletonCopy: { width: '92%', marginTop: 5 },
   empty: { flex: 1, minHeight: 330 },
-  profileCard: { borderWidth: 1, borderRadius: 25, overflow: 'hidden' },
-  photo: { width: '100%', height: 370 },
-  photoFallback: { width: '100%', height: 370, alignItems: 'center', justifyContent: 'center' },
-  cardBody: { padding: 17, gap: 14 },
+  profileCard: { borderWidth: 1, borderRadius: 24, overflow: 'hidden', shadowColor: '#153D48', shadowOpacity: 0.08, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 3 },
+  photo: { width: '100%', height: 390 },
+  photoFallback: { width: '100%', height: 330, alignItems: 'center', justifyContent: 'center' },
+  cardBody: { padding: 18, gap: 14 },
   nameRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   nameBlock: { flex: 1, gap: 4 },
-  name: { fontSize: 22, fontWeight: '700' },
+  name: { fontSize: 24, fontWeight: '700', letterSpacing: -0.5, fontFamily: 'Georgia' },
   city: { fontSize: 13 },
   verifiedPill: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 5,
-    borderRadius: 12,
+    borderRadius: 13,
     paddingHorizontal: 9,
     paddingVertical: 7,
   },
@@ -300,9 +311,9 @@ const styles = StyleSheet.create({
   reasonText: { fontSize: 12, fontWeight: '600' },
   actions: { flexDirection: 'row', justifyContent: 'center', gap: 14, paddingTop: 2 },
   actionButton: {
-    width: 54,
-    height: 54,
-    borderRadius: 20,
+    width: 58,
+    height: 58,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

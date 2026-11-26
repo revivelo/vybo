@@ -34,6 +34,7 @@ import type {
   DecisionInput,
   DecisionResult,
   DiscoveryProfile,
+  ForbiddenResponse,
   GetDiscoverProfilesParams,
   HealthStatus,
   LoginInput,
@@ -949,7 +950,7 @@ export const getGetDiscoverProfilesQueryKey = (params?: GetDiscoverProfilesParam
     }
 
 
-export const getGetDiscoverProfilesQueryOptions = <TData = Awaited<ReturnType<typeof getDiscoverProfiles>>, TError = ErrorType<UnauthorizedResponse>>(params?: GetDiscoverProfilesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDiscoverProfiles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetDiscoverProfilesQueryOptions = <TData = Awaited<ReturnType<typeof getDiscoverProfiles>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(params?: GetDiscoverProfilesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDiscoverProfiles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -968,10 +969,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetDiscoverProfilesQueryResult = NonNullable<Awaited<ReturnType<typeof getDiscoverProfiles>>>
-export type GetDiscoverProfilesQueryError = ErrorType<UnauthorizedResponse>
+export type GetDiscoverProfilesQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
 
 
-export function useGetDiscoverProfiles<TData = Awaited<ReturnType<typeof getDiscoverProfiles>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetDiscoverProfiles<TData = Awaited<ReturnType<typeof getDiscoverProfiles>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
  params: undefined |  GetDiscoverProfilesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDiscoverProfiles>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getDiscoverProfiles>>,
@@ -981,7 +982,7 @@ export function useGetDiscoverProfiles<TData = Awaited<ReturnType<typeof getDisc
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetDiscoverProfiles<TData = Awaited<ReturnType<typeof getDiscoverProfiles>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetDiscoverProfiles<TData = Awaited<ReturnType<typeof getDiscoverProfiles>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
  params?: GetDiscoverProfilesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDiscoverProfiles>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getDiscoverProfiles>>,
@@ -991,7 +992,7 @@ export function useGetDiscoverProfiles<TData = Awaited<ReturnType<typeof getDisc
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetDiscoverProfiles<TData = Awaited<ReturnType<typeof getDiscoverProfiles>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetDiscoverProfiles<TData = Awaited<ReturnType<typeof getDiscoverProfiles>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
  params?: GetDiscoverProfilesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDiscoverProfiles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -999,7 +1000,7 @@ export function useGetDiscoverProfiles<TData = Awaited<ReturnType<typeof getDisc
  * @summary List verified profile recommendations
  */
 
-export function useGetDiscoverProfiles<TData = Awaited<ReturnType<typeof getDiscoverProfiles>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetDiscoverProfiles<TData = Awaited<ReturnType<typeof getDiscoverProfiles>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
  params?: GetDiscoverProfilesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDiscoverProfiles>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -1139,7 +1140,7 @@ export const getGetConnectionsQueryKey = () => {
     }
 
 
-export const getGetConnectionsQueryOptions = <TData = Awaited<ReturnType<typeof getConnections>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnections>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetConnectionsQueryOptions = <TData = Awaited<ReturnType<typeof getConnections>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnections>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1158,10 +1159,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetConnectionsQueryResult = NonNullable<Awaited<ReturnType<typeof getConnections>>>
-export type GetConnectionsQueryError = ErrorType<UnauthorizedResponse>
+export type GetConnectionsQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
 
 
-export function useGetConnections<TData = Awaited<ReturnType<typeof getConnections>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetConnections<TData = Awaited<ReturnType<typeof getConnections>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnections>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConnections>>,
@@ -1171,7 +1172,7 @@ export function useGetConnections<TData = Awaited<ReturnType<typeof getConnectio
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetConnections<TData = Awaited<ReturnType<typeof getConnections>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetConnections<TData = Awaited<ReturnType<typeof getConnections>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnections>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConnections>>,
@@ -1181,7 +1182,7 @@ export function useGetConnections<TData = Awaited<ReturnType<typeof getConnectio
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetConnections<TData = Awaited<ReturnType<typeof getConnections>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetConnections<TData = Awaited<ReturnType<typeof getConnections>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnections>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -1189,7 +1190,7 @@ export function useGetConnections<TData = Awaited<ReturnType<typeof getConnectio
  * @summary List mutual connections
  */
 
-export function useGetConnections<TData = Awaited<ReturnType<typeof getConnections>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetConnections<TData = Awaited<ReturnType<typeof getConnections>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConnections>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -1314,7 +1315,7 @@ export const getGetConversationsQueryKey = () => {
     }
 
 
-export const getGetConversationsQueryOptions = <TData = Awaited<ReturnType<typeof getConversations>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetConversationsQueryOptions = <TData = Awaited<ReturnType<typeof getConversations>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1333,10 +1334,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetConversationsQueryResult = NonNullable<Awaited<ReturnType<typeof getConversations>>>
-export type GetConversationsQueryError = ErrorType<UnauthorizedResponse>
+export type GetConversationsQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
 
 
-export function useGetConversations<TData = Awaited<ReturnType<typeof getConversations>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetConversations<TData = Awaited<ReturnType<typeof getConversations>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversations>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConversations>>,
@@ -1346,7 +1347,7 @@ export function useGetConversations<TData = Awaited<ReturnType<typeof getConvers
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetConversations<TData = Awaited<ReturnType<typeof getConversations>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetConversations<TData = Awaited<ReturnType<typeof getConversations>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversations>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getConversations>>,
@@ -1356,7 +1357,7 @@ export function useGetConversations<TData = Awaited<ReturnType<typeof getConvers
       >, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetConversations<TData = Awaited<ReturnType<typeof getConversations>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetConversations<TData = Awaited<ReturnType<typeof getConversations>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -1364,7 +1365,7 @@ export function useGetConversations<TData = Awaited<ReturnType<typeof getConvers
  * @summary List conversations
  */
 
-export function useGetConversations<TData = Awaited<ReturnType<typeof getConversations>>, TError = ErrorType<UnauthorizedResponse>>(
+export function useGetConversations<TData = Awaited<ReturnType<typeof getConversations>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getConversations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {

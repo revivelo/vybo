@@ -138,29 +138,33 @@ router.delete(
       return;
     }
     const viewerId = req.auth!.userId;
-    const [updated] = await db
-      .update(matchesTable)
-      .set({ status: "UNMATCHED", updatedAt: new Date() })
-      .where(
-        and(
-          eq(matchesTable.id, params.data.matchId),
-          eq(matchesTable.status, "ACTIVE"),
-          or(
-            eq(matchesTable.userA, viewerId),
-            eq(matchesTable.userB, viewerId),
+    const updated = await db.transaction(async (tx) => {
+      const [match] = await tx
+        .update(matchesTable)
+        .set({ status: "UNMATCHED", updatedAt: new Date() })
+        .where(
+          and(
+            eq(matchesTable.id, params.data.matchId),
+            eq(matchesTable.status, "ACTIVE"),
+            or(
+              eq(matchesTable.userA, viewerId),
+              eq(matchesTable.userB, viewerId),
+            ),
           ),
-        ),
-      )
-      .returning({ id: matchesTable.id });
+        )
+        .returning({ id: matchesTable.id });
+      if (!match) return null;
+      await tx
+        .update(conversationsTable)
+        .set({ deletedAt: new Date() })
+        .where(eq(conversationsTable.matchId, match.id));
+      return match;
+    });
 
     if (!updated) {
       res.status(404).json({ error: "Connection is unavailable." });
       return;
     }
-    await db
-      .update(conversationsTable)
-      .set({ deletedAt: new Date() })
-      .where(eq(conversationsTable.matchId, updated.id));
 
     res.json(validateResponse(RemoveConnectionResponse, { ok: true }));
   },

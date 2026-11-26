@@ -298,6 +298,11 @@ export type BadRequestResponse = ApiError;
 export type UnauthorizedResponse = ApiError;
 
 /**
+ * Verification or permission is required
+ */
+export type ForbiddenResponse = ApiError;
+
+/**
  * Resource unavailable
  */
 export type NotFoundResponse = ApiError;

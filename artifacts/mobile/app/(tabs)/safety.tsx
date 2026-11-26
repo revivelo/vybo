@@ -48,25 +48,25 @@ export default function SafetyScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 20, gap: 18 },
-  tips: { gap: 11 },
+  content: { paddingTop: 16, gap: 17 },
+  tips: { gap: 12 },
   tip: {
     borderWidth: 1,
-    borderRadius: 18,
-    padding: 15,
+    borderRadius: 19,
+    padding: 16,
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
   },
   tipIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 13,
+    width: 42,
+    height: 42,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tipText: { flex: 1, gap: 5 },
-  tipTitle: { fontSize: 14, fontWeight: '700' },
+  tipTitle: { fontSize: 15, fontWeight: '700' },
   tipBody: { fontSize: 13, lineHeight: 19 },
   disclaimer: { fontSize: 12, lineHeight: 18, marginTop: 2 },
 });

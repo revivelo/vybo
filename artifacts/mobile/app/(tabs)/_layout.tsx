@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet, useColorScheme, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -52,8 +52,6 @@ function NativeTabLayout() {
 function ClassicTabLayout() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === 'dark';
   const isIOS = Platform.OS === 'ios';
   const isWeb = Platform.OS === 'web';
   const { t } = useLocale();
@@ -61,12 +59,12 @@ function ClassicTabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.mutedForeground,
+        tabBarActiveTintColor: colors.success,
+        tabBarInactiveTintColor: colors.navigationText,
         headerShown: false,
         tabBarStyle: {
           position: 'absolute',
-          backgroundColor: isIOS ? 'transparent' : colors.background,
+          backgroundColor: isIOS ? 'transparent' : colors.navigation,
           borderTopWidth: isWeb ? 1 : 0,
           borderTopColor: colors.border,
           elevation: 0,
@@ -77,14 +75,14 @@ function ClassicTabLayout() {
           isIOS ? (
             <BlurView
               intensity={100}
-              tint={isDark ? 'dark' : 'light'}
+            tint="dark"
               style={StyleSheet.absoluteFill}
             />
           ) : isWeb ? (
             <View
               style={[
                 StyleSheet.absoluteFill,
-                { backgroundColor: colors.background },
+                { backgroundColor: colors.navigation },
               ]}
             />
           ) : null,
@@ -101,7 +99,7 @@ function ClassicTabLayout() {
               <Feather
                 name="compass"
                 size={22}
-                color={focused ? colors.primary : colors.mutedForeground}
+                color={focused ? colors.success : colors.navigationText}
               />
             ),
         }}
@@ -114,7 +112,7 @@ function ClassicTabLayout() {
             <Feather
               name="heart"
               size={21}
-              color={focused ? colors.primary : colors.mutedForeground}
+              color={focused ? colors.success : colors.navigationText}
             />
           ),
         }}
@@ -127,7 +125,7 @@ function ClassicTabLayout() {
             <Feather
               name="message-circle"
               size={21}
-              color={focused ? colors.primary : colors.mutedForeground}
+              color={focused ? colors.success : colors.navigationText}
             />
           ),
         }}
@@ -140,7 +138,7 @@ function ClassicTabLayout() {
             <Feather
               name="user"
               size={21}
-              color={focused ? colors.primary : colors.mutedForeground}
+              color={focused ? colors.success : colors.navigationText}
             />
           ),
         }}
@@ -153,7 +151,7 @@ function ClassicTabLayout() {
             <Feather
               name="shield"
               size={21}
-              color={focused ? colors.primary : colors.mutedForeground}
+              color={focused ? colors.success : colors.navigationText}
             />
           ),
         }}

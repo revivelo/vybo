@@ -39,7 +39,15 @@ export default function MessagesScreen() {
 
       {conversations.isLoading ? (
         <View style={styles.loading}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          {[0, 1, 2, 3].map((item) => (
+            <View key={item} style={[styles.skeletonRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={[styles.skeletonAvatar, { backgroundColor: colors.secondary }]} />
+              <View style={styles.skeletonCopy}>
+                <View style={[styles.skeletonLine, { width: '67%', backgroundColor: colors.muted }]} />
+                <View style={[styles.skeletonLine, { width: '91%', backgroundColor: colors.muted }]} />
+              </View>
+            </View>
+          ))}
         </View>
       ) : null}
 
@@ -122,18 +130,22 @@ export default function MessagesScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 20, gap: 14 },
-  loading: { minHeight: 280, alignItems: 'center', justifyContent: 'center' },
+  content: { paddingTop: 16, gap: 12 },
+  loading: { gap: 11 },
+  skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 18, padding: 12, minHeight: 80 },
+  skeletonAvatar: { width: 56, height: 56, borderRadius: 19 },
+  skeletonCopy: { flex: 1, gap: 10 },
+  skeletonLine: { height: 12, borderRadius: 7 },
   empty: { flex: 1, minHeight: 280 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     borderWidth: 1,
-    borderRadius: 19,
+    borderRadius: 18,
     padding: 12,
   },
-  photo: { width: 54, height: 54, borderRadius: 18 },
+  photo: { width: 56, height: 56, borderRadius: 19 },
   photoFallback: {
     width: 54,
     height: 54,
@@ -143,7 +155,7 @@ const styles = StyleSheet.create({
   },
   copy: { flex: 1, gap: 6 },
   rowHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  name: { fontSize: 15, fontWeight: '700', flex: 1 },
+  name: { fontSize: 16, fontWeight: '700', flex: 1, fontFamily: 'Georgia' },
   date: { fontSize: 10 },
   preview: { fontSize: 12 },
   pressed: { opacity: 0.75 },

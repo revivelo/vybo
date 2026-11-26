@@ -45,7 +45,7 @@ export default function ProfileScreen() {
         message={t('verificationNoBadge')}
         tone="warning"
       />
-      <View style={styles.settings}>
+      <View style={[styles.settings, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Text style={[styles.section, { color: colors.foreground }]}>
           {t('theme')}
         </Text>
@@ -84,26 +84,26 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 20, gap: 20 },
+  content: { paddingTop: 16, gap: 19 },
   profileCard: {
     borderWidth: 1,
-    borderRadius: 20,
-    padding: 17,
+    borderRadius: 21,
+    padding: 18,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
   },
   avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 18,
+    width: 58,
+    height: 58,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   profileText: { flex: 1, gap: 4 },
-  name: { fontSize: 17, fontWeight: '700' },
+  name: { fontSize: 19, fontWeight: '700', fontFamily: 'Georgia' },
   email: { fontSize: 12 },
-  settings: { gap: 12 },
-  section: { fontSize: 14, fontWeight: '700', marginTop: 2 },
+  settings: { gap: 13, padding: 16, borderRadius: 20, borderWidth: 1 },
+  section: { fontSize: 14, fontWeight: '700', marginTop: 3, letterSpacing: 0.2 },
   languageRow: { flexDirection: 'row', gap: 10 },
 });

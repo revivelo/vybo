@@ -1,5 +1,4 @@
 import React, { useEffect } from 'react';
-import { useColorScheme } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
@@ -21,7 +20,7 @@ import {
 } from '@workspace/api-client-react';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { LocaleProvider } from '@/contexts/LocaleContext';
-import { ThemeProvider } from '@/contexts/ThemeContext';
+import { ThemeProvider, useThemeMode } from '@/contexts/ThemeContext';
 import { getStoredAccessToken } from '@/lib/token-storage';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -37,11 +36,12 @@ setAuthTokenGetter(getStoredAccessToken);
 const queryClient = new QueryClient();
 
 function RootLayoutNav() {
-  const colorScheme = useColorScheme();
+  const { mode } = useThemeMode();
   return (
     <>
-      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerBackTitle: 'Back' }}>
+        <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="conversation/[conversationId]" options={{ headerShown: false }} />

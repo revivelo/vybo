@@ -18,6 +18,7 @@ export * from './decisionInputDecision';
 export * from './decisionResult';
 export * from './discoveryProfile';
 export * from './discoveryProfileRecommendationReason';
+export * from './forbiddenResponse';
 export * from './getDiscoverProfilesParams';
 export * from './healthStatus';
 export * from './loginInput';

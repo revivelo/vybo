@@ -311,12 +311,12 @@ export function SelectableChip({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  pageContent: { flex: 1, paddingHorizontal: 24, paddingBottom: 20 },
-  scrollContent: { paddingHorizontal: 24, paddingBottom: 30 },
+  pageContent: { flex: 1, paddingHorizontal: 22, paddingBottom: 20 },
+  scrollContent: { paddingHorizontal: 22, paddingBottom: 30 },
   button: {
     minHeight: 54,
     borderWidth: 1,
-    borderRadius: 18,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 22,
@@ -337,7 +337,7 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 54,
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 14,
     paddingHorizontal: 16,
     fontSize: 15,
     fontWeight: '500',
@@ -345,7 +345,7 @@ const styles = StyleSheet.create({
   fieldError: { fontSize: 12, lineHeight: 17 },
   notice: {
     borderWidth: 1,
-    borderRadius: 18,
+    borderRadius: 17,
     padding: 15,
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -354,9 +354,9 @@ const styles = StyleSheet.create({
   noticeText: { flex: 1, gap: 5 },
   noticeTitle: { fontSize: 14, fontWeight: '700' },
   body: { fontSize: 14, lineHeight: 21 },
-  pageTitleWrap: { gap: 8, marginBottom: 22 },
-  eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 1.5 },
-  pageTitle: { fontSize: 30, lineHeight: 36, fontWeight: '700' },
+  pageTitleWrap: { gap: 8, marginBottom: 18 },
+  eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.7 },
+  pageTitle: { fontSize: 31, lineHeight: 37, fontWeight: '700', letterSpacing: -0.8, fontFamily: 'Georgia' },
   emptyState: {
     flex: 1,
     minHeight: 270,
@@ -368,7 +368,7 @@ const styles = StyleSheet.create({
   emptyIcon: {
     width: 58,
     height: 58,
-    borderRadius: 20,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,

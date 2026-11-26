@@ -8,90 +8,94 @@
  * brand. If a sibling web artifact exists, read its index.css and convert the
  * HSL values to hex so both artifacts use the same palette.
  *
- * To add dark mode, add a `dark` key with the same token names.
- * The useColors() hook will automatically pick it up.
+ * Keep matching token names in `light` and `dark`; ThemeContext selects the
+ * user's saved mode through useColors().
  */
 
 const colors = {
   light: {
     // Legacy aliases (kept for backward compatibility)
-    text: '#22232B',
-    tint: '#6758D7',
+    text: '#102B3A',
+    tint: '#087F83',
 
     // Core surfaces
-    background: '#F5F3EF',
-    foreground: '#22232B',
+    background: '#F3F7F6',
+    foreground: '#102B3A',
 
     // Cards / elevated surfaces
-    card: '#FFFFFF',
-    cardForeground: '#22232B',
+    card: '#FCFEFD',
+    cardForeground: '#102B3A',
 
     // Primary action color (buttons, links, active states)
-    primary: '#6758D7',
+    primary: '#087F83',
     primaryForeground: '#FFFFFF',
 
     // Secondary / less-emphasis interactive surfaces
-    secondary: '#EAE7F2',
-    secondaryForeground: '#302D3A',
+    secondary: '#DCEFED',
+    secondaryForeground: '#16434B',
 
     // Muted / subdued elements (dividers, timestamps, placeholders)
-    muted: '#EEECF1',
-    mutedForeground: '#777681',
+    muted: '#E9F0EF',
+    mutedForeground: '#60777C',
 
     // Accent highlights (badges, selected items, focus rings)
-    accent: '#DCD6FF',
-    accentForeground: '#302D3A',
+    accent: '#B7E8E1',
+    accentForeground: '#16434B',
 
     // Destructive actions (delete, error states)
     destructive: '#C84E61',
     destructiveForeground: '#FFFFFF',
 
     // Borders and input outlines
-    border: '#E2DFE8',
-    input: '#E2DFE8',
-    success: '#268A67',
+    border: '#D6E3E1',
+    input: '#D6E3E1',
+    success: '#087F83',
     warning: '#A96514',
     overlay: 'rgba(12, 13, 18, 0.52)',
-    heroScrim: 'rgba(15, 16, 22, 0.70)',
-    welcomeText: '#F6F2EA',
-    welcomeMuted: '#D2D0D7',
-    welcomeAccent: '#C5B8FF',
-    welcomeSwitch: 'rgba(15, 16, 22, 0.58)',
-    welcomeSwitchSelected: '#F6F2EA',
-    welcomeSwitchText: '#20202A',
+    heroScrim: 'rgba(5, 29, 42, 0.72)',
+    welcomeText: '#F3F8F7',
+    welcomeMuted: '#D2E0E2',
+    welcomeAccent: '#43D5C4',
+    welcomeSwitch: 'rgba(5, 29, 42, 0.58)',
+    welcomeSwitchSelected: '#F3F8F7',
+    welcomeSwitchText: '#102B3A',
     welcomeBorder: 'rgba(255, 255, 255, 0.14)',
+    navigation: '#0B2432',
+    navigationText: '#D5E2E2',
   },
 
   dark: {
-    text: '#F7F4EF',
-    tint: '#B2A7FF',
-    background: '#14151B',
-    foreground: '#F7F4EF',
-    card: '#1F2029',
-    cardForeground: '#F7F4EF',
-    primary: '#B2A7FF',
-    primaryForeground: '#191822',
-    secondary: '#2A2B36',
-    secondaryForeground: '#F7F4EF',
-    muted: '#282933',
-    mutedForeground: '#AAA9B4',
-    accent: '#353149',
-    accentForeground: '#E0DAFF',
-    destructive: '#FF7C8E',
+    text: '#EAF4F2',
+    tint: '#42D1C2',
+    background: '#0B2230',
+    foreground: '#EAF4F2',
+    card: '#123140',
+    cardForeground: '#EAF4F2',
+    primary: '#36C8B9',
+    primaryForeground: '#07252F',
+    secondary: '#1A3E4B',
+    secondaryForeground: '#DDEDEB',
+    muted: '#173541',
+    mutedForeground: '#A4BEC2',
+    accent: '#24515B',
+    accentForeground: '#E1F5F1',
+    destructive: '#F07B83',
     destructiveForeground: '#251217',
-    border: '#363742',
-    input: '#393A46',
-    success: '#66C99C',
+    border: '#294754',
+    input: '#315260',
+    success: '#51D6C8',
     warning: '#F0B765',
     overlay: 'rgba(0, 0, 0, 0.62)',
-    heroScrim: 'rgba(15, 16, 22, 0.70)',
-    welcomeText: '#F6F2EA',
-    welcomeMuted: '#D2D0D7',
-    welcomeAccent: '#C5B8FF',
-    welcomeSwitch: 'rgba(15, 16, 22, 0.58)',
-    welcomeSwitchSelected: '#F6F2EA',
-    welcomeSwitchText: '#20202A',
+    heroScrim: 'rgba(5, 26, 38, 0.76)',
+    welcomeText: '#F3F8F7',
+    welcomeMuted: '#C7D9DD',
+    welcomeAccent: '#51D6C8',
+    welcomeSwitch: 'rgba(5, 26, 38, 0.58)',
+    welcomeSwitchSelected: '#F3F8F7',
+    welcomeSwitchText: '#102B3A',
     welcomeBorder: 'rgba(255, 255, 255, 0.14)',
+    navigation: '#091D2A',
+    navigationText: '#C7D9DD',
   },
 
   // Border radius (in px). Sync from the sibling web artifact's --radius

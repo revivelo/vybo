@@ -162,7 +162,7 @@ export default function OnboardingScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   scroll: { flex: 1 },
-  content: { flexGrow: 1, paddingHorizontal: 24, gap: 20 },
+  content: { flexGrow: 1, paddingHorizontal: 22, gap: 20 },
   stepBadge: {
     alignSelf: 'flex-start',
     minHeight: 32,
@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   stepLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 0.8 },
-  bioInput: { minHeight: 110, textAlignVertical: 'top', paddingTop: 15 },
+  bioInput: { minHeight: 116, textAlignVertical: 'top', paddingTop: 15 },
   intentionsBlock: { gap: 12 },
   sectionLabel: { fontSize: 14, fontWeight: '700' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },

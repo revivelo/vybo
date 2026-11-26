@@ -8,7 +8,6 @@ import React, {
   useState,
   type ReactNode,
 } from 'react';
-import { Appearance } from 'react-native';
 
 export type ThemeMode = 'dark' | 'light';
 
@@ -37,10 +36,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    Appearance.setColorScheme(mode);
-  }, [mode]);
 
   const toggleMode = useCallback(() => {
     setMode((currentMode) => {

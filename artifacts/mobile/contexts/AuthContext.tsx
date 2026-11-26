@@ -251,6 +251,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (refreshToken) {
         await logoutMutation.mutateAsync({ data: { refreshToken } });
       }
+    } catch {
+      // Always clear local credentials, even when the API is unavailable.
     } finally {
       await clearStoredAuthSession();
       queryClient.clear();

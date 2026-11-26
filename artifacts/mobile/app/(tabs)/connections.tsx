@@ -52,7 +52,15 @@ export default function ConnectionsScreen() {
 
       {connections.isLoading ? (
         <View style={styles.loading}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          {[0, 1, 2].map((item) => (
+            <View key={item} style={[styles.skeletonCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <View style={[styles.skeletonAvatar, { backgroundColor: colors.secondary }]} />
+              <View style={styles.skeletonCopy}>
+                <View style={[styles.skeletonLine, { width: '68%', backgroundColor: colors.muted }]} />
+                <View style={[styles.skeletonLine, { width: '43%', backgroundColor: colors.muted }]} />
+              </View>
+            </View>
+          ))}
         </View>
       ) : null}
 
@@ -165,15 +173,19 @@ export default function ConnectionsScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 20, gap: 16 },
-  loading: { minHeight: 280, alignItems: 'center', justifyContent: 'center' },
+  content: { paddingTop: 16, gap: 14 },
+  loading: { gap: 12 },
+  skeletonCard: { flexDirection: 'row', alignItems: 'center', gap: 13, borderWidth: 1, borderRadius: 19, padding: 12, minHeight: 106 },
+  skeletonAvatar: { width: 72, height: 82, borderRadius: 15 },
+  skeletonCopy: { flex: 1, gap: 11 },
+  skeletonLine: { height: 12, borderRadius: 7 },
   empty: { flex: 1, minHeight: 280 },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 13,
     borderWidth: 1,
-    borderRadius: 21,
+    borderRadius: 19,
     padding: 12,
   },
   photo: { width: 72, height: 82, borderRadius: 15 },
@@ -185,7 +197,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   info: { flex: 1, alignItems: 'flex-start', gap: 5 },
-  name: { fontSize: 16, fontWeight: '700' },
+  name: { fontSize: 17, fontWeight: '700', fontFamily: 'Georgia' },
   city: { fontSize: 12 },
   messageButton: {
     flexDirection: 'row',
