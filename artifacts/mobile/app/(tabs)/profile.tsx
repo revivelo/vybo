@@ -31,12 +31,36 @@ interface UserPhotoItem {
   sortOrder: number;
 }
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? '';
+interface PhotosApiResponse {
+  photos?: UserPhotoItem[];
+  error?: string;
+}
+
+const RAW_API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+const API_BASE_URL = RAW_API_URL
+  ? RAW_API_URL.endsWith('/api')
+    ? RAW_API_URL
+    : `${RAW_API_URL}/api`
+  : '/api';
 const MAX_PHOTOS = 6;
+
+async function parseApiJson(res: Response): Promise<PhotosApiResponse> {
+  const rawText = await res.text();
+  if (!rawText) return {};
+  try {
+    return JSON.parse(rawText) as PhotosApiResponse;
+  } catch {
+    return { error: rawText };
+  }
+}
 
 export default function ProfileScreen() {
   const colors = useColors();
-  const { user, profile, signOut } = useAuth();
+  const auth = useAuth() as ReturnType<typeof useAuth> & {
+    accessToken?: string | null;
+    getAccessToken?: () => Promise<string | null>;
+  };
+  const { user, profile, signOut } = auth;
   const { locale, setLocale, t } = useLocale();
   const { mode, toggleMode } = useThemeMode();
 
@@ -48,20 +72,16 @@ export default function ProfileScreen() {
   const avatarPhoto = photos.find((p) => p.isAvatar) ?? photos[0] ?? null;
 
   const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
-    const authObj = useAuth as unknown as {
-      accessToken?: string | null;
-      getAccessToken?: () => Promise<string | null>;
-    };
     const token =
-      typeof authObj.getAccessToken === 'function'
-        ? await authObj.getAccessToken()
-        : authObj.accessToken ?? null;
+      typeof auth.getAccessToken === 'function'
+        ? await auth.getAccessToken()
+        : auth.accessToken ?? null;
 
     return {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-  }, []);
+  }, [auth]);
 
   const loadPhotos = useCallback(async () => {
     if (!user) return;
@@ -72,8 +92,8 @@ export default function ProfileScreen() {
         headers,
         credentials: 'include',
       });
+      const data = await parseApiJson(res);
       if (!res.ok) return;
-      const data = (await res.json()) as { photos?: UserPhotoItem[] };
       setPhotos(Array.isArray(data.photos) ? data.photos : []);
     } finally {
       setLoadingPhotos(false);
@@ -143,7 +163,7 @@ export default function ProfileScreen() {
           isAvatar: asAvatar,
         }),
       });
-      const data = await res.json();
+      const data = await parseApiJson(res);
       if (!res.ok) {
         Alert.alert(
           locale === 'es' ? 'Error al subir' : 'Upload error',
@@ -177,7 +197,7 @@ export default function ProfileScreen() {
           credentials: 'include',
         },
       );
-      const data = await res.json();
+      const data = await parseApiJson(res);
       if (res.ok && Array.isArray(data.photos)) {
         setPhotos(data.photos);
       }
@@ -196,7 +216,7 @@ export default function ProfileScreen() {
         headers,
         credentials: 'include',
       });
-      const data = await res.json();
+      const data = await parseApiJson(res);
       if (res.ok && Array.isArray(data.photos)) {
         setPhotos(data.photos);
       }
