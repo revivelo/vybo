@@ -15,6 +15,7 @@ import {
   matchesTable,
   messagesTable,
   reportsTable,
+  userPhotosTable,
   usersTable,
 } from "@workspace/db";
 import {
@@ -75,7 +76,7 @@ router.get("/conversations", requireAuth, async (req, res): Promise<void> => {
   const otherIds = matches.map((match) =>
     match.userA === viewerId ? match.userB : match.userA,
   );
-  const [conversations, otherUsers, blocks] = await Promise.all([
+  const [conversations, otherUsers, blocks, photoRows] = await Promise.all([
     db
       .select()
       .from(conversationsTable)
@@ -112,12 +113,31 @@ router.get("/conversations", requireAuth, async (req, res): Promise<void> => {
           eq(blocksTable.blockedId, viewerId),
         ),
       ),
+    db
+      .select({
+        userId: userPhotosTable.userId,
+        dataUri: userPhotosTable.dataUri,
+        isAvatar: userPhotosTable.isAvatar,
+      })
+      .from(userPhotosTable)
+      .where(inArray(userPhotosTable.userId, otherIds))
+      .orderBy(
+        desc(userPhotosTable.isAvatar),
+        asc(userPhotosTable.sortOrder),
+        asc(userPhotosTable.createdAt),
+      ),
   ]);
 
   const conversationByMatch = new Map(
     conversations.map((conversation) => [conversation.matchId, conversation]),
   );
   const userById = new Map(otherUsers.map((user) => [user.id, user]));
+  const primaryPhotoByUser = new Map<string, string>();
+  for (const row of photoRows) {
+    if (!primaryPhotoByUser.has(row.userId)) {
+      primaryPhotoByUser.set(row.userId, row.dataUri);
+    }
+  }
   const blockedIds = new Set(
     blocks.map((block) =>
       block.blockerId === viewerId ? block.blockedId : block.blockerId,
@@ -161,11 +181,15 @@ router.get("/conversations", requireAuth, async (req, res): Promise<void> => {
       return [];
     }
     const lastMessage = lastMessageByConversation.get(conversation.id);
+    const baseProfile = toDiscoveryProfile(other, "WITHIN_YOUR_PREFERENCES");
     return [
       {
         id: conversation.id,
         matchId: match.id,
-        otherProfile: toDiscoveryProfile(other, "WITHIN_YOUR_PREFERENCES"),
+        otherProfile: {
+          ...baseProfile,
+          photoUrl: primaryPhotoByUser.get(other.id) ?? baseProfile.photoUrl ?? null,
+        },
         lastMessage: lastMessage?.body ?? null,
         lastMessageAt: lastMessage?.createdAt ?? null,
       },

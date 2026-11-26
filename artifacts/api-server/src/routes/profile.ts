@@ -1,14 +1,20 @@
 import { Router, type IRouter } from "express";
-import { eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import {
   db,
+  userPhotosTable,
   userPreferencesTable,
   usersTable,
 } from "@workspace/db";
 import {
+  AddProfilePhotoBody,
+  AddProfilePhotoResponse,
   CompleteOnboardingBody,
   CompleteOnboardingResponse,
+  DeleteProfilePhotoResponse,
   GetProfileResponse,
+  ListProfilePhotosResponse,
+  SetProfileAvatarResponse,
   UpdateProfileBody,
   UpdateProfileResponse,
 } from "@workspace/api-zod";
@@ -16,6 +22,7 @@ import { validateResponse } from "../lib/response";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
+const MAX_PHOTOS_PER_USER = 6;
 
 function publicProfile(user: typeof usersTable.$inferSelect) {
   return {
@@ -33,6 +40,18 @@ function publicProfile(user: typeof usersTable.$inferSelect) {
     verificationStatus: user.verificationStatus,
     visibility: user.visibility,
   };
+}
+
+async function listUserPhotos(userId: string) {
+  return db
+    .select()
+    .from(userPhotosTable)
+    .where(eq(userPhotosTable.userId, userId))
+    .orderBy(
+      desc(userPhotosTable.isAvatar),
+      asc(userPhotosTable.sortOrder),
+      asc(userPhotosTable.createdAt),
+    );
 }
 
 router.get("/profile", requireAuth, async (req, res): Promise<void> => {
@@ -140,5 +159,144 @@ router.patch("/profile", requireAuth, async (req, res): Promise<void> => {
 
   res.json(validateResponse(UpdateProfileResponse, publicProfile(user)));
 });
+
+router.get("/profile/photos", requireAuth, async (req, res): Promise<void> => {
+  const photos = await listUserPhotos(req.auth!.userId);
+  res.json(validateResponse(ListProfilePhotosResponse, { photos }));
+});
+
+router.post("/profile/photos", requireAuth, async (req, res): Promise<void> => {
+  const parsed = AddProfilePhotoBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid photo data." });
+    return;
+  }
+
+  const userId = req.auth!.userId;
+  const existingPhotos = await listUserPhotos(userId);
+  if (existingPhotos.length >= MAX_PHOTOS_PER_USER) {
+    res
+      .status(400)
+      .json({ error: `You can upload up to ${MAX_PHOTOS_PER_USER} photos.` });
+    return;
+  }
+
+  const shouldBeAvatar =
+    parsed.data.isAvatar === true || existingPhotos.length === 0;
+
+  if (shouldBeAvatar && existingPhotos.length > 0) {
+    await db
+      .update(userPhotosTable)
+      .set({ isAvatar: false, updatedAt: new Date() })
+      .where(eq(userPhotosTable.userId, userId));
+  }
+
+  const nextSortOrder = parsed.data.sortOrder ?? existingPhotos.length;
+
+  const [created] = await db
+    .insert(userPhotosTable)
+    .values({
+      userId,
+      dataUri: parsed.data.dataUri,
+      mimeType: parsed.data.mimeType,
+      isAvatar: shouldBeAvatar,
+      sortOrder: nextSortOrder,
+    })
+    .returning();
+
+  const photos = await listUserPhotos(userId);
+  res
+    .status(201)
+    .json(
+      validateResponse(AddProfilePhotoResponse, {
+        photo: created,
+        photos,
+      }),
+    );
+});
+
+router.patch(
+  "/profile/photos/:photoId/avatar",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const { photoId } = req.params;
+    const userId = req.auth!.userId;
+
+    const [target] = await db
+      .select()
+      .from(userPhotosTable)
+      .where(
+        and(eq(userPhotosTable.id, photoId), eq(userPhotosTable.userId, userId)),
+      )
+      .limit(1);
+
+    if (!target) {
+      res.status(404).json({ error: "Photo not found." });
+      return;
+    }
+
+    await db
+      .update(userPhotosTable)
+      .set({ isAvatar: false, updatedAt: new Date() })
+      .where(eq(userPhotosTable.userId, userId));
+
+    await db
+      .update(userPhotosTable)
+      .set({ isAvatar: true, updatedAt: new Date() })
+      .where(
+        and(eq(userPhotosTable.id, photoId), eq(userPhotosTable.userId, userId)),
+      );
+
+    const photos = await listUserPhotos(userId);
+    res.json(
+      validateResponse(SetProfileAvatarResponse, {
+        avatarPhotoId: photoId,
+        photos,
+      }),
+    );
+  },
+);
+
+router.delete(
+  "/profile/photos/:photoId",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const { photoId } = req.params;
+    const userId = req.auth!.userId;
+
+    const [deleted] = await db
+      .delete(userPhotosTable)
+      .where(
+        and(eq(userPhotosTable.id, photoId), eq(userPhotosTable.userId, userId)),
+      )
+      .returning();
+
+    if (!deleted) {
+      res.status(404).json({ error: "Photo not found." });
+      return;
+    }
+
+    const remaining = await listUserPhotos(userId);
+    if (deleted.isAvatar && remaining.length > 0 && !remaining.some((p) => p.isAvatar)) {
+      await db
+        .update(userPhotosTable)
+        .set({ isAvatar: true, updatedAt: new Date() })
+        .where(
+          and(
+            eq(userPhotosTable.id, remaining[0].id),
+            eq(userPhotosTable.userId, userId),
+          ),
+        );
+    }
+
+    const photos = await listUserPhotos(userId);
+    res.json(
+      validateResponse(DeleteProfilePhotoResponse, {
+        ok: true,
+        photos,
+      }),
+    );
+  },
+);
 
 export default router;

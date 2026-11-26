@@ -106,6 +106,40 @@ export const userPreferencesTable = pgTable("vinculo_user_preferences", {
     .$onUpdate(now),
 });
 
+export const userPhotosTable = pgTable(
+  "vinculo_user_photos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    dataUri: text("data_uri").notNull(),
+    mimeType: varchar("mime_type", { length: 64 })
+      .notNull()
+      .default("image/jpeg"),
+    isAvatar: boolean("is_avatar").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(now),
+  },
+  (table) => [
+    index("idx_vinculo_user_photos_user_sort").on(
+      table.userId,
+      table.sortOrder,
+      table.createdAt,
+    ),
+    index("idx_vinculo_user_photos_user_avatar").on(
+      table.userId,
+      table.isAvatar,
+    ),
+  ],
+);
+
 export const likesTable = pgTable(
   "vinculo_likes",
   {
@@ -278,6 +312,11 @@ export const insertSessionSchema = createInsertSchema(sessionsTable).omit({
 export const insertPreferenceSchema = createInsertSchema(
   userPreferencesTable,
 ).omit({ updatedAt: true });
+export const insertUserPhotoSchema = createInsertSchema(userPhotosTable).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
 export const insertMessageSchema = createInsertSchema(messagesTable).omit({
   id: true,
   createdAt: true,
@@ -288,5 +327,7 @@ export type User = typeof usersTable.$inferSelect;
 export type InsertSession = z.infer<typeof insertSessionSchema>;
 export type Session = typeof sessionsTable.$inferSelect;
 export type UserPreferences = typeof userPreferencesTable.$inferSelect;
+export type InsertUserPhoto = z.infer<typeof insertUserPhotoSchema>;
+export type UserPhoto = typeof userPhotosTable.$inferSelect;
 export type InsertMessage = z.infer<typeof insertMessageSchema>;
 export type Message = typeof messagesTable.$inferSelect;

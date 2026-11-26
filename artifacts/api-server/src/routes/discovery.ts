@@ -1,8 +1,10 @@
 import { Router, type IRouter } from "express";
 import {
   and,
+  asc,
   desc,
   eq,
+  inArray,
   ne,
   or,
 } from "drizzle-orm";
@@ -13,6 +15,7 @@ import {
   likesTable,
   matchesTable,
   passesTable,
+  userPhotosTable,
   userPreferencesTable,
   usersTable,
 } from "@workspace/db";
@@ -113,7 +116,7 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
   const maxAge = preferences?.ageMax ?? 99;
   const intentionPreferences = preferences?.relationshipIntentions ?? [];
 
-  const results = candidates
+  const filteredCandidates = candidates
     .filter((candidate) => {
       if (excludedIds.has(candidate.id)) return false;
       const age = ageFromBirthDate(candidate.dateOfBirth);
@@ -128,21 +131,52 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
       }
       return true;
     })
-    .slice(0, query.data.limit ?? 12)
-    .map((candidate) => {
-      const sharesIntentions = candidate.relationshipIntentions.some(
-        (intention) => viewer.relationshipIntentions.includes(intention),
-      );
-      const sharesInterests = candidate.interests.some((interest) =>
-        viewer.interests.includes(interest),
-      );
-      const reason = sharesIntentions
-        ? "SIMILAR_INTENTIONS"
-        : sharesInterests
-          ? "SHARED_INTERESTS"
-          : "WITHIN_YOUR_PREFERENCES";
-      return toDiscoveryProfile(candidate, reason);
-    });
+    .slice(0, query.data.limit ?? 12);
+
+  const candidateIds = filteredCandidates.map((c) => c.id);
+  const photoRows =
+    candidateIds.length > 0
+      ? await db
+          .select({
+            userId: userPhotosTable.userId,
+            dataUri: userPhotosTable.dataUri,
+            isAvatar: userPhotosTable.isAvatar,
+          })
+          .from(userPhotosTable)
+          .where(inArray(userPhotosTable.userId, candidateIds))
+          .orderBy(
+            desc(userPhotosTable.isAvatar),
+            asc(userPhotosTable.sortOrder),
+            asc(userPhotosTable.createdAt),
+          )
+      : [];
+
+  const primaryPhotoByUser = new Map<string, string>();
+  for (const row of photoRows) {
+    if (!primaryPhotoByUser.has(row.userId)) {
+      primaryPhotoByUser.set(row.userId, row.dataUri);
+    }
+  }
+
+  const results = filteredCandidates.map((candidate) => {
+    const sharesIntentions = candidate.relationshipIntentions.some(
+      (intention) => viewer.relationshipIntentions.includes(intention),
+    );
+    const sharesInterests = candidate.interests.some((interest) =>
+      viewer.interests.includes(interest),
+    );
+    const reason = sharesIntentions
+      ? "SIMILAR_INTENTIONS"
+      : sharesInterests
+        ? "SHARED_INTERESTS"
+        : "WITHIN_YOUR_PREFERENCES";
+
+    const baseProfile = toDiscoveryProfile(candidate, reason);
+    return {
+      ...baseProfile,
+      photoUrl: primaryPhotoByUser.get(candidate.id) ?? baseProfile.photoUrl ?? null,
+    };
+  });
 
   res.json(validateResponse(GetDiscoverProfilesResponse, results));
 });

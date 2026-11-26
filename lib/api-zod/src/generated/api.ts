@@ -7,6 +7,14 @@
  */
 import * as zod from 'zod';
 
+const imageSourceSchema = zod.string().refine(
+  (val) =>
+    val.startsWith('data:image/') ||
+    /^https?:\/\//i.test(val) ||
+    val.startsWith('/'),
+  { message: 'Must be a valid http(s) URL or data:image/* URI' },
+);
+
 
 /**
  * Returns server health status
@@ -292,7 +300,7 @@ export const GetDiscoverProfilesResponseItem = zod.object({
   "bio": zod.string(),
   "relationshipIntentions": zod.array(zod.string()),
   "interests": zod.array(zod.string()),
-  "photoUrl": zod.string().url().nullable(),
+  "photoUrl": imageSourceSchema.nullable(),
   "verified": zod.boolean(),
   "recommendationReason": zod.enum(['SIMILAR_INTENTIONS', 'SHARED_INTERESTS', 'WITHIN_YOUR_PREFERENCES'])
 })
@@ -329,7 +337,7 @@ export const GetConnectionsResponseItem = zod.object({
   "bio": zod.string(),
   "relationshipIntentions": zod.array(zod.string()),
   "interests": zod.array(zod.string()),
-  "photoUrl": zod.string().url().nullable(),
+  "photoUrl": imageSourceSchema.nullable(),
   "verified": zod.boolean(),
   "recommendationReason": zod.enum(['SIMILAR_INTENTIONS', 'SHARED_INTERESTS', 'WITHIN_YOUR_PREFERENCES'])
 }),
@@ -364,7 +372,7 @@ export const GetConversationsResponseItem = zod.object({
   "bio": zod.string(),
   "relationshipIntentions": zod.array(zod.string()),
   "interests": zod.array(zod.string()),
-  "photoUrl": zod.string().url().nullable(),
+  "photoUrl": imageSourceSchema.nullable(),
   "verified": zod.boolean(),
   "recommendationReason": zod.enum(['SIMILAR_INTENTIONS', 'SHARED_INTERESTS', 'WITHIN_YOUR_PREFERENCES'])
 }),

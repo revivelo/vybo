@@ -1,5 +1,14 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -13,11 +22,188 @@ import { useLocale } from '@/contexts/LocaleContext';
 import { useThemeMode } from '@/contexts/ThemeContext';
 import { useColors } from '@/hooks/useColors';
 
+interface UserPhotoItem {
+  id: string;
+  userId: string;
+  dataUri: string;
+  mimeType: string;
+  isAvatar: boolean;
+  sortOrder: number;
+}
+
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? '';
+const MAX_PHOTOS = 6;
+
 export default function ProfileScreen() {
   const colors = useColors();
   const { user, profile, signOut } = useAuth();
   const { locale, setLocale, t } = useLocale();
   const { mode, toggleMode } = useThemeMode();
+
+  const [photos, setPhotos] = useState<UserPhotoItem[]>([]);
+  const [loadingPhotos, setLoadingPhotos] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
+  const isVerified = profile?.verificationStatus === 'VERIFIED';
+  const avatarPhoto = photos.find((p) => p.isAvatar) ?? photos[0] ?? null;
+
+  const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    const authObj = useAuth as unknown as {
+      accessToken?: string | null;
+      getAccessToken?: () => Promise<string | null>;
+    };
+    const token =
+      typeof authObj.getAccessToken === 'function'
+        ? await authObj.getAccessToken()
+        : authObj.accessToken ?? null;
+
+    return {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+  }, []);
+
+  const loadPhotos = useCallback(async () => {
+    if (!user) return;
+    setLoadingPhotos(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`${API_BASE_URL}/profile/photos`, {
+        headers,
+        credentials: 'include',
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { photos?: UserPhotoItem[] };
+      setPhotos(Array.isArray(data.photos) ? data.photos : []);
+    } finally {
+      setLoadingPhotos(false);
+    }
+  }, [getAuthHeaders, user]);
+
+  useEffect(() => {
+    void loadPhotos();
+  }, [loadPhotos]);
+
+  const pickAndUploadPhoto = async (asAvatar: boolean) => {
+    if (!isVerified) {
+      Alert.alert(
+        locale === 'es' ? 'Verificación requerida' : 'Verification required',
+        locale === 'es'
+          ? 'Primero verifica tu perfil y luego podrás subir o cambiar tus fotos.'
+          : 'Verify your profile first before uploading or changing photos.',
+      );
+      return;
+    }
+
+    if (!asAvatar && photos.length >= MAX_PHOTOS) {
+      Alert.alert(
+        locale === 'es' ? 'Límite alcanzado' : 'Limit reached',
+        locale === 'es'
+          ? `Puedes tener hasta ${MAX_PHOTOS} fotos en tu perfil.`
+          : `You can have up to ${MAX_PHOTOS} photos on your profile.`,
+      );
+      return;
+    }
+
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        locale === 'es' ? 'Permiso necesario' : 'Permission needed',
+        locale === 'es'
+          ? 'Permite el acceso a la galería para seleccionar una foto.'
+          : 'Allow photo library access to choose an image.',
+      );
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: asAvatar ? [1, 1] : [4, 5],
+      quality: 0.75,
+      base64: true,
+    });
+
+    if (result.canceled || !result.assets[0]?.base64) return;
+
+    const asset = result.assets[0];
+    const mimeType = asset.mimeType || 'image/jpeg';
+    const dataUri = `data:${mimeType};base64,${asset.base64}`;
+
+    setUploading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`${API_BASE_URL}/profile/photos`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({
+          dataUri,
+          mimeType,
+          isAvatar: asAvatar,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        Alert.alert(
+          locale === 'es' ? 'Error al subir' : 'Upload error',
+          data?.error ||
+            (locale === 'es'
+              ? 'No se pudo guardar la foto.'
+              : 'Could not save photo.'),
+        );
+        return;
+      }
+      if (Array.isArray(data.photos)) {
+        setPhotos(data.photos);
+      } else {
+        await loadPhotos();
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleSetAvatar = async (photoId: string) => {
+    if (!isVerified) return;
+    setUploading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(
+        `${API_BASE_URL}/profile/photos/${photoId}/avatar`,
+        {
+          method: 'PATCH',
+          headers,
+          credentials: 'include',
+        },
+      );
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.photos)) {
+        setPhotos(data.photos);
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleDeletePhoto = async (photoId: string) => {
+    if (!isVerified) return;
+    setUploading(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`${API_BASE_URL}/profile/photos/${photoId}`, {
+        method: 'DELETE',
+        headers,
+        credentials: 'include',
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.photos)) {
+        setPhotos(data.photos);
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const handleSignOut = async () => {
     await signOut();
@@ -27,10 +213,36 @@ export default function ProfileScreen() {
   return (
     <AppScreen scroll tabbed contentStyle={styles.content}>
       <PageTitle title={t('profile')} subtitle={t('profilePrivacy')} />
-      <View style={[styles.profileCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <View style={[styles.avatar, { backgroundColor: colors.secondary }]}>
-          <Feather name="user" size={24} color={colors.primary} />
-        </View>
+
+      <View
+        style={[
+          styles.profileCard,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
+        <Pressable
+          onPress={() => void pickAndUploadPhoto(true)}
+          style={[styles.avatar, { backgroundColor: colors.secondary }]}
+          testID="profile-avatar-button"
+        >
+          {avatarPhoto ? (
+            <Image
+              source={{ uri: avatarPhoto.dataUri }}
+              style={styles.avatarImage}
+            />
+          ) : (
+            <Feather name="user" size={24} color={colors.primary} />
+          )}
+          <View
+            style={[
+              styles.cameraBadge,
+              { backgroundColor: colors.primary, borderColor: colors.card },
+            ]}
+          >
+            <Feather name="camera" size={12} color="#FFFFFF" />
+          </View>
+        </Pressable>
+
         <View style={styles.profileText}>
           <Text style={[styles.name, { color: colors.foreground }]}>
             {profile?.displayName ?? ''}
@@ -38,14 +250,123 @@ export default function ProfileScreen() {
           <Text style={[styles.email, { color: colors.mutedForeground }]}>
             {user?.email}
           </Text>
+          <Text style={[styles.hint, { color: colors.mutedForeground }]}>
+            {isVerified
+              ? locale === 'es'
+                ? 'Toca tu foto para cambiarla'
+                : 'Tap your photo to change it'
+              : locale === 'es'
+                ? 'Verifica tu perfil para personalizar fotos'
+                : 'Verify your profile to customize photos'}
+          </Text>
         </View>
       </View>
+
       <Notice
         title={t('realPerson')}
         message={t('verificationNoBadge')}
         tone="warning"
       />
-      <View style={[styles.settings, { backgroundColor: colors.card, borderColor: colors.border }]}>
+
+      <View
+        style={[
+          styles.settings,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
+        <View style={styles.galleryHeader}>
+          <Text style={[styles.section, { color: colors.foreground }]}>
+            {locale === 'es' ? 'Fotos para las cards' : 'Card photos'}
+          </Text>
+          {uploading && <ActivityIndicator size="small" color={colors.primary} />}
+        </View>
+
+        {!isVerified ? (
+          <Text style={[styles.hint, { color: colors.mutedForeground }]}>
+            {locale === 'es'
+              ? 'Completa primero la verificación para añadir o gestionar las fotos de tus cards.'
+              : 'Complete verification first to add or manage your card photos.'}
+          </Text>
+        ) : loadingPhotos ? (
+          <ActivityIndicator size="small" color={colors.primary} />
+        ) : (
+          <View style={styles.photoGrid}>
+            {photos.map((photo) => (
+              <View
+                key={photo.id}
+                style={[styles.photoTile, { borderColor: colors.border }]}
+              >
+                <Image
+                  source={{ uri: photo.dataUri }}
+                  style={styles.photoTileImage}
+                />
+                {photo.isAvatar && (
+                  <View
+                    style={[
+                      styles.mainBadge,
+                      { backgroundColor: colors.primary },
+                    ]}
+                  >
+                    <Text style={styles.mainBadgeText}>
+                      {locale === 'es' ? 'Principal' : 'Main'}
+                    </Text>
+                  </View>
+                )}
+                <View style={styles.photoActions}>
+                  {!photo.isAvatar && (
+                    <Pressable
+                      onPress={() => void handleSetAvatar(photo.id)}
+                      style={[
+                        styles.actionChip,
+                        { backgroundColor: 'rgba(0,0,0,0.65)' },
+                      ]}
+                    >
+                      <Text style={styles.actionChipText}>
+                        {locale === 'es' ? 'Principal' : 'Set main'}
+                      </Text>
+                    </Pressable>
+                  )}
+                  <Pressable
+                    onPress={() => void handleDeletePhoto(photo.id)}
+                    style={[
+                      styles.iconChip,
+                      { backgroundColor: 'rgba(180,30,30,0.85)' },
+                    ]}
+                  >
+                    <Feather name="trash-2" size={12} color="#FFFFFF" />
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+
+            {photos.length < MAX_PHOTOS && (
+              <Pressable
+                onPress={() => void pickAndUploadPhoto(photos.length === 0)}
+                style={[
+                  styles.addPhotoTile,
+                  {
+                    backgroundColor: colors.secondary,
+                    borderColor: colors.border,
+                  },
+                ]}
+                testID="profile-add-photo"
+              >
+                <Feather name="plus" size={24} color={colors.primary} />
+                <Text style={[styles.addPhotoText, { color: colors.foreground }]}>
+                  {locale === 'es' ? 'Añadir' : 'Add'}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+      </View>
+
+      <View
+        style={[
+          styles.settings,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
         <Text style={[styles.section, { color: colors.foreground }]}>
           {t('theme')}
         </Text>
@@ -73,6 +394,7 @@ export default function ProfileScreen() {
           />
         </View>
       </View>
+
       <AppButton
         label={t('signOut')}
         onPress={() => void handleSignOut()}
@@ -94,16 +416,108 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   avatar: {
-    width: 58,
-    height: 58,
-    borderRadius: 20,
+    width: 64,
+    height: 64,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 22,
+  },
+  cameraBadge: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
   profileText: { flex: 1, gap: 4 },
   name: { fontSize: 19, fontWeight: '700', fontFamily: 'Georgia' },
   email: { fontSize: 12 },
+  hint: { fontSize: 12, marginTop: 2 },
   settings: { gap: 13, padding: 16, borderRadius: 20, borderWidth: 1 },
+  galleryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   section: { fontSize: 14, fontWeight: '700', marginTop: 3, letterSpacing: 0.2 },
+  photoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  photoTile: {
+    width: '31%',
+    aspectRatio: 0.8,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  photoTileImage: {
+    width: '100%',
+    height: '100%',
+  },
+  mainBadge: {
+    position: 'absolute',
+    top: 6,
+    left: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  mainBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  photoActions: {
+    position: 'absolute',
+    bottom: 6,
+    left: 6,
+    right: 6,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 4,
+  },
+  actionChip: {
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  actionChipText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  iconChip: {
+    padding: 5,
+    borderRadius: 8,
+    marginLeft: 'auto',
+  },
+  addPhotoTile: {
+    width: '31%',
+    aspectRatio: 0.8,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  addPhotoText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
   languageRow: { flexDirection: 'row', gap: 10 },
 });

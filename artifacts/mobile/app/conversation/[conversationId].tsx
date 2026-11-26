@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -33,11 +34,13 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useColors } from '@/hooks/useColors';
 
+type CallPhase = 'IDLE' | 'OUTGOING' | 'INCOMING' | 'CONNECTED';
+
 export default function ConversationScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const { user, loading: authLoading } = useAuth();
   const params = useLocalSearchParams<{
     conversationId: string;
@@ -55,6 +58,7 @@ export default function ConversationScreen() {
   const matchIdParam = Array.isArray(params.matchId)
     ? params.matchId[0]
     : params.matchId;
+
   const conversations = useGetConversations({
     query: {
       enabled: Boolean(user),
@@ -69,11 +73,19 @@ export default function ConversationScreen() {
     conversationDetails?.otherProfile.id ?? otherProfileId;
   const resolvedDisplayName =
     conversationDetails?.otherProfile.displayName ?? displayName;
+  const resolvedPhotoUrl = conversationDetails?.otherProfile.photoUrl ?? null;
+
   const [draft, setDraft] = React.useState('');
   const [reportDescription, setReportDescription] = React.useState('');
   const [reportVisible, setReportVisible] = React.useState(false);
   const [sending, setSending] = React.useState(false);
   const [actionPending, setActionPending] = React.useState(false);
+
+  // Estado base de videollamada (listo para conectar con señalización y WebRTC/SDK)
+  const [callPhase, setCallPhase] = React.useState<CallPhase>('IDLE');
+  const [micMuted, setMicMuted] = React.useState(false);
+  const [cameraOff, setCameraOff] = React.useState(false);
+
   const messages = useGetConversationMessages(conversationId ?? '', {
     query: {
       enabled: Boolean(user && conversationId),
@@ -85,6 +97,65 @@ export default function ConversationScreen() {
   const blockMutation = useBlockConversationParticipant();
   const reportMutation = useReportConversationParticipant();
   const unmatchMutation = useRemoveConnection();
+
+  const requestMediaPermissions = async (): Promise<boolean> => {
+    try {
+      const cameraMod = await import('expo-camera').catch(() => null);
+      if (cameraMod?.Camera?.requestCameraPermissionsAsync) {
+        const camStatus = await cameraMod.Camera.requestCameraPermissionsAsync();
+        if (!camStatus.granted) {
+          Alert.alert(
+            locale === 'es' ? 'Permiso de cámara' : 'Camera permission',
+            locale === 'es'
+              ? 'Activa el permiso de cámara para iniciar videollamadas.'
+              : 'Enable camera permission to start video calls.',
+          );
+          return false;
+        }
+      }
+
+      const audioMod = await import('expo-audio').catch(() => null);
+      if (audioMod?.requestRecordingPermissionsAsync) {
+        const micStatus = await audioMod.requestRecordingPermissionsAsync();
+        if (!micStatus.granted) {
+          Alert.alert(
+            locale === 'es' ? 'Permiso de micrófono' : 'Microphone permission',
+            locale === 'es'
+              ? 'Activa el permiso de micrófono para hablar en la videollamada.'
+              : 'Enable microphone permission to speak on video calls.',
+          );
+          return false;
+        }
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  };
+
+  const startVideoCall = async () => {
+    if (!conversationId || !resolvedOtherProfileId || actionPending) return;
+    const ok = await requestMediaPermissions();
+    if (!ok) return;
+    setMicMuted(false);
+    setCameraOff(false);
+    // Aquí puedes llamar a POST /conversations/:conversationId/calls para crear la sesión
+    setCallPhase('OUTGOING');
+  };
+
+  const acceptIncomingCall = async () => {
+    const ok = await requestMediaPermissions();
+    if (!ok) return;
+    // Aquí puedes llamar a PATCH /calls/:callId con status: 'ACCEPTED'
+    setCallPhase('CONNECTED');
+  };
+
+  const endOrDeclineCall = () => {
+    // Aquí puedes llamar a PATCH /calls/:callId con status: 'ENDED' / 'DECLINED'
+    setCallPhase('IDLE');
+    setMicMuted(false);
+    setCameraOff(false);
+  };
 
   const sendMessage = async () => {
     const body = draft.trim();
@@ -210,14 +281,35 @@ export default function ConversationScreen() {
         >
           <Feather name="arrow-left" size={21} color={colors.foreground} />
         </Pressable>
+
+        {resolvedPhotoUrl ? (
+          <Image source={{ uri: resolvedPhotoUrl }} style={styles.headerAvatar} />
+        ) : null}
+
         <View style={styles.headerCopy}>
-          <Text style={[styles.headerTitle, { color: colors.foreground }]}>
+          <Text
+            numberOfLines={1}
+            style={[styles.headerTitle, { color: colors.foreground }]}
+          >
             {resolvedDisplayName || t('chatTitle')}
           </Text>
           <Text style={[styles.headerSubtitle, { color: colors.success }]}>
             {t('realPerson')}
           </Text>
         </View>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            locale === 'es' ? 'Iniciar videollamada' : 'Start video call'
+          }
+          disabled={actionPending || !resolvedOtherProfileId}
+          onPress={() => void startVideoCall()}
+          testID="start-video-call"
+          style={styles.headerButton}
+        >
+          <Feather name="video" size={19} color={colors.primary} />
+        </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('report')}
@@ -264,6 +356,119 @@ export default function ConversationScreen() {
           <Feather name="user-x" size={18} color={colors.mutedForeground} />
         </Pressable>
       </View>
+
+      <Modal
+        visible={callPhase !== 'IDLE'}
+        animationType="fade"
+        presentationStyle="fullScreen"
+        onRequestClose={endOrDeclineCall}
+      >
+        <View style={[styles.callScreen, { backgroundColor: '#0B1318' }]}>
+          <View style={[styles.callTopBar, { paddingTop: topInset + 16 }]}>
+            <Text style={styles.callBadge}>
+              {callPhase === 'OUTGOING'
+                ? locale === 'es'
+                  ? 'Llamando...'
+                  : 'Calling...'
+                : callPhase === 'INCOMING'
+                  ? locale === 'es'
+                    ? 'Videollamada entrante'
+                    : 'Incoming video call'
+                  : locale === 'es'
+                    ? 'En videollamada'
+                    : 'On video call'}
+            </Text>
+          </View>
+
+          <View style={styles.callCenter}>
+            {resolvedPhotoUrl ? (
+              <Image source={{ uri: resolvedPhotoUrl }} style={styles.callAvatar} />
+            ) : (
+              <View style={styles.callAvatarFallback}>
+                <Feather name="user" size={42} color="#FFFFFF" />
+              </View>
+            )}
+            <Text style={styles.callName}>
+              {resolvedDisplayName || t('chatTitle')}
+            </Text>
+            <Text style={styles.callHint}>
+              {callPhase === 'CONNECTED'
+                ? locale === 'es'
+                  ? 'Conecta aquí tu stream remoto de WebRTC / SDK RTC'
+                  : 'Connect your remote WebRTC / RTC SDK stream here'
+                : locale === 'es'
+                  ? 'Señalización lista para conectar con el backend'
+                  : 'Signaling ready to connect with your backend'}
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.callControls,
+              { paddingBottom: Math.max(bottomInset, 24) },
+            ]}
+          >
+            {callPhase === 'INCOMING' ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={endOrDeclineCall}
+                  style={[styles.callActionBtn, styles.hangupBtn]}
+                >
+                  <Feather name="x" size={24} color="#FFFFFF" />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void acceptIncomingCall()}
+                  style={[styles.callActionBtn, styles.acceptBtn]}
+                >
+                  <Feather name="video" size={24} color="#FFFFFF" />
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setMicMuted((prev) => !prev)}
+                  style={[
+                    styles.callActionBtn,
+                    micMuted ? styles.activeToggleBtn : styles.neutralBtn,
+                  ]}
+                >
+                  <Feather
+                    name={micMuted ? 'mic-off' : 'mic'}
+                    size={22}
+                    color="#FFFFFF"
+                  />
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setCameraOff((prev) => !prev)}
+                  style={[
+                    styles.callActionBtn,
+                    cameraOff ? styles.activeToggleBtn : styles.neutralBtn,
+                  ]}
+                >
+                  <Feather
+                    name={cameraOff ? 'video-off' : 'video'}
+                    size={22}
+                    color="#FFFFFF"
+                  />
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={endOrDeclineCall}
+                  style={[styles.callActionBtn, styles.hangupBtn]}
+                >
+                  <Feather name="phone-off" size={22} color="#FFFFFF" />
+                </Pressable>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={reportVisible}
@@ -471,20 +676,94 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 70,
-    paddingHorizontal: 17,
+    paddingHorizontal: 14,
     paddingBottom: 10,
     borderBottomWidth: 1,
-    gap: 5,
+    gap: 3,
   },
   headerButton: {
-    width: 40,
-    height: 42,
+    width: 36,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerCopy: { flex: 1, paddingHorizontal: 7, gap: 3 },
-  headerTitle: { fontSize: 17, fontWeight: '700', fontFamily: 'Georgia' },
+  headerAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+  },
+  headerCopy: { flex: 1, paddingHorizontal: 6, gap: 2 },
+  headerTitle: { fontSize: 16, fontWeight: '700', fontFamily: 'Georgia' },
   headerSubtitle: { fontSize: 11, fontWeight: '700', letterSpacing: 0.2 },
+  callScreen: {
+    flex: 1,
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+  },
+  callTopBar: {
+    alignItems: 'center',
+  },
+  callBadge: {
+    color: '#D8E6ED',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  callCenter: {
+    alignItems: 'center',
+    gap: 14,
+  },
+  callAvatar: {
+    width: 112,
+    height: 112,
+    borderRadius: 36,
+  },
+  callAvatarFallback: {
+    width: 112,
+    height: 112,
+    borderRadius: 36,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  callName: {
+    color: '#FFFFFF',
+    fontSize: 24,
+    fontWeight: '700',
+    fontFamily: 'Georgia',
+  },
+  callHint: {
+    color: '#9CB2BE',
+    fontSize: 13,
+    textAlign: 'center',
+    maxWidth: 260,
+    lineHeight: 19,
+  },
+  callControls: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 20,
+  },
+  callActionBtn: {
+    width: 58,
+    height: 58,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  neutralBtn: {
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  activeToggleBtn: {
+    backgroundColor: '#C97A16',
+  },
+  acceptBtn: {
+    backgroundColor: '#1E8E5A',
+  },
+  hangupBtn: {
+    backgroundColor: '#C93434',
+  },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   error: { padding: 18 },
   messageList: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 18, gap: 10 },

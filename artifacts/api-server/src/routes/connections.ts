@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import {
   and,
+  asc,
   desc,
   eq,
   inArray,
@@ -11,6 +12,7 @@ import {
   conversationsTable,
   db,
   matchesTable,
+  userPhotosTable,
   usersTable,
 } from "@workspace/db";
 import {
@@ -63,7 +65,7 @@ router.get("/connections", requireAuth, async (req, res): Promise<void> => {
     match.userA === viewerId ? match.userB : match.userA,
   );
   const matchIds = matches.map((match) => match.id);
-  const [otherUsers, conversations] = await Promise.all([
+  const [otherUsers, conversations, photoRows] = await Promise.all([
     db
       .select({
         id: usersTable.id,
@@ -88,11 +90,30 @@ router.get("/connections", requireAuth, async (req, res): Promise<void> => {
           isNull(conversationsTable.deletedAt),
         ),
       ),
+    db
+      .select({
+        userId: userPhotosTable.userId,
+        dataUri: userPhotosTable.dataUri,
+        isAvatar: userPhotosTable.isAvatar,
+      })
+      .from(userPhotosTable)
+      .where(inArray(userPhotosTable.userId, otherIds))
+      .orderBy(
+        desc(userPhotosTable.isAvatar),
+        asc(userPhotosTable.sortOrder),
+        asc(userPhotosTable.createdAt),
+      ),
   ]);
   const otherById = new Map(otherUsers.map((user) => [user.id, user]));
   const conversationByMatch = new Map(
     conversations.map((conversation) => [conversation.matchId, conversation]),
   );
+  const primaryPhotoByUser = new Map<string, string>();
+  for (const row of photoRows) {
+    if (!primaryPhotoByUser.has(row.userId)) {
+      primaryPhotoByUser.set(row.userId, row.dataUri);
+    }
+  }
   const blockedPairs = await Promise.all(
     otherIds.map(async (otherId) => [
       otherId,
@@ -115,11 +136,15 @@ router.get("/connections", requireAuth, async (req, res): Promise<void> => {
     ) {
       return [];
     }
+    const baseProfile = toDiscoveryProfile(profile, "WITHIN_YOUR_PREFERENCES");
     return [
       {
         matchId: match.id,
         conversationId: conversation.id,
-        profile: toDiscoveryProfile(profile, "WITHIN_YOUR_PREFERENCES"),
+        profile: {
+          ...baseProfile,
+          photoUrl: primaryPhotoByUser.get(profile.id) ?? baseProfile.photoUrl ?? null,
+        },
         connectedAt: match.createdAt,
       },
     ];
