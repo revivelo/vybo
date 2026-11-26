@@ -5,6 +5,7 @@ import conversationsRouter from "./conversations";
 import discoveryRouter from "./discovery";
 import healthRouter from "./health";
 import profileRouter from "./profile";
+import verificationRouter from "./verification";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use(profileRouter);
 router.use(discoveryRouter);
 router.use(connectionsRouter);
 router.use(conversationsRouter);
+router.use(verificationRouter);
 
 export default router;
