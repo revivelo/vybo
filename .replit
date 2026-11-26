@@ -26,3 +26,4 @@ channel = "stable-25_05"
 
 [userenv.shared]
 EXPO_PUBLIC_DOMAIN = "trust-dating-platform--felomanooficial.replit.app"
+EXPO_PUBLIC_API_URL = "https://trust-dating-platform--felomanooficial.replit.app/api"
