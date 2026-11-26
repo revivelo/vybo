@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -79,12 +79,6 @@ export default function VerificationScreen() {
   const bottomInset =
     Platform.OS === 'web' ? Math.max(insets.bottom, 34) : insets.bottom;
 
-  useEffect(() => {
-    if (profile?.verificationStatus === 'VERIFIED') {
-      router.replace('/(tabs)');
-    }
-  }, [profile?.verificationStatus]);
-
   if (!user) {
     return <Redirect href="/(auth)/welcome" />;
   }
@@ -146,6 +140,7 @@ export default function VerificationScreen() {
     const token = await getStoredAccessToken();
     if (!apiBase || !token) {
       setErrorMessage('Sesión expirada. Vuelve a iniciar sesión.');
+      setChallenge(null);
       setStep('IDLE');
       return;
     }
@@ -160,7 +155,7 @@ export default function VerificationScreen() {
         skipProcessing: true,
       });
 
-      await new Promise((resolve) => setTimeout(resolve, 950));
+      await new Promise((resolve) => setTimeout(resolve, 1100));
 
       const afterPhoto = await cameraRef.current.takePictureAsync({
         base64: true,
@@ -278,6 +273,7 @@ export default function VerificationScreen() {
                 variant="secondary"
                 onPress={() => {
                   setChallenge(null);
+                  setErrorMessage(null);
                   setStep('IDLE');
                 }}
                 testID="verification-cancel"
