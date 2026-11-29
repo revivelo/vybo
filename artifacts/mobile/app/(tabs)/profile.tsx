@@ -21,6 +21,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useThemeMode } from '@/contexts/ThemeContext';
 import { useColors } from '@/hooks/useColors';
+import { getStoredAccessToken } from '@/lib/token-storage';
 
 interface UserPhotoItem {
   id: string;
@@ -36,16 +37,14 @@ interface PhotosApiResponse {
   error?: string;
 }
 
+const FALLBACK_DOMAIN = 'trust-dating-platform--felomanooficial.replit.app';
+
 function resolveApiBaseUrl(): string {
-  const explicitUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').trim().replace(/\/+$/, '');
-  if (explicitUrl) {
-    return explicitUrl.endsWith('/api') ? explicitUrl : `${explicitUrl}/api`;
-  }
-  const domain = (process.env.EXPO_PUBLIC_DOMAIN ?? '').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  if (domain) {
-    return `https://${domain}/api`;
-  }
-  return '/api';
+  const domain =
+    process.env.EXPO_PUBLIC_DOMAIN?.trim() || FALLBACK_DOMAIN;
+  if (!domain) return '/api';
+  const normalized = domain.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  return `https://${normalized}/api`;
 }
 
 const API_BASE_URL = resolveApiBaseUrl();
@@ -63,11 +62,7 @@ async function parseApiJson(res: Response): Promise<PhotosApiResponse> {
 
 export default function ProfileScreen() {
   const colors = useColors();
-  const auth = useAuth() as ReturnType<typeof useAuth> & {
-    accessToken?: string | null;
-    getAccessToken?: () => Promise<string | null>;
-  };
-  const { user, profile, signOut } = auth;
+  const { user, session, profile, signOut } = useAuth();
   const { locale, setLocale, t } = useLocale();
   const { mode, toggleMode } = useThemeMode();
 
@@ -77,20 +72,16 @@ export default function ProfileScreen() {
 
   const isVerified = profile?.verificationStatus === 'VERIFIED';
   const avatarPhoto = photos.find((p) => p.isAvatar) ?? photos[0] ?? null;
-  const accessToken = auth.accessToken ?? null;
-  const getAccessTokenFn = auth.getAccessToken;
+  const sessionAccessToken = session?.accessToken ?? null;
 
   const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
-    const token =
-      typeof getAccessTokenFn === 'function'
-        ? await getAccessTokenFn()
-        : accessToken;
+    const token = sessionAccessToken ?? (await getStoredAccessToken());
 
     return {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-  }, [accessToken, getAccessTokenFn]);
+  }, [sessionAccessToken]);
 
   const loadPhotos = useCallback(async () => {
     if (!user?.id) return;
