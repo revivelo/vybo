@@ -77,27 +77,29 @@ export default function ProfileScreen() {
 
   const isVerified = profile?.verificationStatus === 'VERIFIED';
   const avatarPhoto = photos.find((p) => p.isAvatar) ?? photos[0] ?? null;
+  const accessToken = auth.accessToken ?? null;
+  const getAccessTokenFn = auth.getAccessToken;
 
   const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
     const token =
-      typeof auth.getAccessToken === 'function'
-        ? await auth.getAccessToken()
-        : auth.accessToken ?? null;
+      typeof getAccessTokenFn === 'function'
+        ? await getAccessTokenFn()
+        : accessToken;
 
     return {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
-  }, [auth]);
+  }, [accessToken, getAccessTokenFn]);
 
   const loadPhotos = useCallback(async () => {
-    if (!user) return;
+    if (!user?.id) return;
     setLoadingPhotos(true);
     try {
       const headers = await getAuthHeaders();
       const res = await fetch(`${API_BASE_URL}/profile/photos`, {
         headers,
-        credentials: 'include',
+        credentials: 'omit',
       });
       const data = await parseApiJson(res);
       if (!res.ok) return;
@@ -107,7 +109,7 @@ export default function ProfileScreen() {
     } finally {
       setLoadingPhotos(false);
     }
-  }, [getAuthHeaders, user]);
+  }, [getAuthHeaders, user?.id]);
 
   useEffect(() => {
     void loadPhotos();
@@ -165,7 +167,7 @@ export default function ProfileScreen() {
       const res = await fetch(`${API_BASE_URL}/profile/photos`, {
         method: 'POST',
         headers,
-        credentials: 'include',
+        credentials: 'omit',
         body: JSON.stringify({
           dataUri,
           mimeType,
@@ -175,7 +177,7 @@ export default function ProfileScreen() {
       const data = await parseApiJson(res);
       if (!res.ok) {
         Alert.alert(
-          locale === 'es' ? 'Error al subir' : 'Upload error',
+          locale === 'es' ? `Error (${res.status})` : `Upload error (${res.status})`,
           data?.error ||
             (locale === 'es'
               ? 'No se pudo guardar la foto.'
@@ -210,7 +212,7 @@ export default function ProfileScreen() {
         {
           method: 'PATCH',
           headers,
-          credentials: 'include',
+          credentials: 'omit',
         },
       );
       const data = await parseApiJson(res);
@@ -232,7 +234,7 @@ export default function ProfileScreen() {
       const res = await fetch(`${API_BASE_URL}/profile/photos/${photoId}`, {
         method: 'DELETE',
         headers,
-        credentials: 'include',
+        credentials: 'omit',
       });
       const data = await parseApiJson(res);
       if (res.ok && Array.isArray(data.photos)) {
