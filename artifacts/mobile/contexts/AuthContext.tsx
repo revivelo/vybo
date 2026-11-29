@@ -44,6 +44,14 @@ export interface AuthSession {
   accessTokenExpiresAt?: string;
 }
 
+export interface OnboardingProfileInput {
+  displayName: string;
+  bio: string;
+  relationshipIntentions: Array<
+    'relationship' | 'dating' | 'friendship' | 'companionship'
+  >;
+}
+
 interface AuthContextValue {
   configured: boolean;
   user: AuthUser | null;
@@ -51,7 +59,8 @@ interface AuthContextValue {
   profile: AuthProfile | null;
   isLoading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (payload: Record<string, unknown>) => Promise<Boolean>;
+  signUp: (payload: Record<string, unknown>) => Promise<boolean>;
+  completeOnboarding: (input: OnboardingProfileInput) => Promise<void>;
   setSessionData: (
     nextSession: AuthSession | null,
     nextProfile?: AuthProfile | null,
@@ -237,7 +246,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signUp = useCallback(
-    async (body: Record<string, unknown>) => {
+    async (body: Record<string, unknown>): Promise<boolean> => {
       if (!apiBase) {
         throw new Error('API not configured');
       }
@@ -250,6 +259,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return true;
     },
     [apiBase, handleAuthResponse],
+  );
+
+  const completeOnboarding = useCallback(
+    async (input: OnboardingProfileInput) => {
+      if (!apiBase) {
+        throw new Error('API not configured');
+      }
+      const token = session?.accessToken ?? (await getStoredAccessToken());
+      if (!token) {
+        throw new Error('Authentication required');
+      }
+
+      const response = await fetch(`${apiBase}/api/profile`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          ...input,
+          onboardingCompleted: true,
+        }),
+      });
+
+      const payload = (await response.json()) as AuthProfile & {
+        error?: string;
+        profile?: AuthProfile | null;
+      };
+
+      if (!response.ok) {
+        throw new Error(payload.error || 'Failed to save profile');
+      }
+
+      const updatedProfile = payload?.id ? payload : payload?.profile ?? null;
+      if (updatedProfile) {
+        setUser(updatedProfile);
+        setProfile(updatedProfile);
+      } else {
+        await fetchCurrentState(token);
+      }
+    },
+    [apiBase, fetchCurrentState, session?.accessToken],
   );
 
   const refreshProfile = useCallback(async () => {
@@ -287,6 +338,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       signIn,
       signUp,
+      completeOnboarding,
       setSessionData,
       refreshProfile,
       signOut,
@@ -299,6 +351,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       signIn,
       signUp,
+      completeOnboarding,
       setSessionData,
       refreshProfile,
       signOut,
