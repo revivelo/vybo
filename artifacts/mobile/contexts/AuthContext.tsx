@@ -271,16 +271,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('Authentication required');
       }
 
-      const response = await fetch(`${apiBase}/api/profile`, {
+      const response = await fetch(`${apiBase}/api/profile/onboarding`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          ...input,
-          onboardingCompleted: true,
-        }),
+        body: JSON.stringify(input),
       });
 
       const payload = (await response.json()) as AuthProfile & {
@@ -302,7 +299,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [apiBase, fetchCurrentState, session?.accessToken],
   );
-
   const refreshProfile = useCallback(async () => {
     const token = session?.accessToken ?? (await getStoredAccessToken());
     return fetchCurrentState(token ?? null);
