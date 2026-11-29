@@ -38,6 +38,17 @@ app.use((error: unknown, req: express.Request, res: express.Response, next: expr
   }
 
   if (
+    error instanceof SyntaxError ||
+    (error &&
+      typeof error === "object" &&
+      "type" in error &&
+      error.type === "entity.parse.failed")
+  ) {
+    res.status(400).json({ error: "Invalid JSON payload." });
+    return;
+  }
+
+  if (
     error &&
     typeof error === "object" &&
     "type" in error &&

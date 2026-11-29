@@ -89,14 +89,14 @@ export default function CreateAccountScreen() {
 
     setIsSubmitting(true);
     try {
-      const hasSession = await signUp(
-        email.trim().toLowerCase(),
+      const hasSession = await signUp({
+        email: email.trim().toLowerCase(),
         password,
-        displayName.trim(),
+        displayName: displayName.trim(),
         dateOfBirth,
-        ageAccepted,
-        termsAccepted,
-      );
+        acceptAdultTerms: ageAccepted,
+        acceptTerms: termsAccepted,
+      });
       if (hasSession) {
         router.replace('/(auth)/onboarding');
       } else {

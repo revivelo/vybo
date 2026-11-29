@@ -51,7 +51,7 @@ interface AuthContextValue {
   profile: AuthProfile | null;
   isLoading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (payload: Record<string, unknown>) => Promise<void>;
+  signUp: (payload: Record<string, unknown>) => Promise<Boolean>;
   setSessionData: (
     nextSession: AuthSession | null,
     nextProfile?: AuthProfile | null,
@@ -247,6 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: JSON.stringify(body),
       });
       await handleAuthResponse(response);
+      return true;
     },
     [apiBase, handleAuthResponse],
   );
