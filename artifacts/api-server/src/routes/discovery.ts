@@ -36,6 +36,32 @@ import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
+function normalizeCity(city?: string | null): string {
+  if (!city) return "";
+  return city
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function proximityScore(
+  viewerCity: string,
+  candidateCity?: string | null,
+): number {
+  if (!viewerCity) return 1;
+  const normalizedCandidate = normalizeCity(candidateCity);
+  if (!normalizedCandidate) return 2;
+  if (normalizedCandidate === viewerCity) return 0;
+  if (
+    normalizedCandidate.includes(viewerCity) ||
+    viewerCity.includes(normalizedCandidate)
+  ) {
+    return 1;
+  }
+  return 2;
+}
+
 router.get("/discover", requireAuth, async (req, res): Promise<void> => {
   const query = GetDiscoverProfilesQueryParams.safeParse(req.query);
   if (!query.success) {
@@ -115,6 +141,7 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
   const minAge = preferences?.ageMin ?? 18;
   const maxAge = preferences?.ageMax ?? 99;
   const intentionPreferences = preferences?.relationshipIntentions ?? [];
+  const viewerCity = normalizeCity(viewer.city);
 
   const filteredCandidates = candidates
     .filter((candidate) => {
@@ -130,6 +157,12 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
         return false;
       }
       return true;
+    })
+    .sort((a, b) => {
+      const proxDiff =
+        proximityScore(viewerCity, a.city) - proximityScore(viewerCity, b.city);
+      if (proxDiff !== 0) return proxDiff;
+      return b.updatedAt.getTime() - a.updatedAt.getTime();
     })
     .slice(0, query.data.limit ?? 12);
 

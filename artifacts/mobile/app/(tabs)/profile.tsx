@@ -36,12 +36,19 @@ interface PhotosApiResponse {
   error?: string;
 }
 
-const RAW_API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
-const API_BASE_URL = RAW_API_URL
-  ? RAW_API_URL.endsWith('/api')
-    ? RAW_API_URL
-    : `${RAW_API_URL}/api`
-  : '/api';
+function resolveApiBaseUrl(): string {
+  const explicitUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').trim().replace(/\/+$/, '');
+  if (explicitUrl) {
+    return explicitUrl.endsWith('/api') ? explicitUrl : `${explicitUrl}/api`;
+  }
+  const domain = (process.env.EXPO_PUBLIC_DOMAIN ?? '').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  if (domain) {
+    return `https://${domain}/api`;
+  }
+  return '/api';
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 const MAX_PHOTOS = 6;
 
 async function parseApiJson(res: Response): Promise<PhotosApiResponse> {
@@ -95,6 +102,8 @@ export default function ProfileScreen() {
       const data = await parseApiJson(res);
       if (!res.ok) return;
       setPhotos(Array.isArray(data.photos) ? data.photos : []);
+    } catch {
+      // Evita que un error de red en la carga inicial rompa la pantalla
     } finally {
       setLoadingPhotos(false);
     }
@@ -179,6 +188,13 @@ export default function ProfileScreen() {
       } else {
         await loadPhotos();
       }
+    } catch {
+      Alert.alert(
+        locale === 'es' ? 'Error de conexión' : 'Connection error',
+        locale === 'es'
+          ? 'No se pudo conectar con el servidor.'
+          : 'Could not reach the server.',
+      );
     } finally {
       setUploading(false);
     }
@@ -201,6 +217,8 @@ export default function ProfileScreen() {
       if (res.ok && Array.isArray(data.photos)) {
         setPhotos(data.photos);
       }
+    } catch {
+      // Sin error no capturado
     } finally {
       setUploading(false);
     }
@@ -220,6 +238,8 @@ export default function ProfileScreen() {
       if (res.ok && Array.isArray(data.photos)) {
         setPhotos(data.photos);
       }
+    } catch {
+      // Sin error no capturado
     } finally {
       setUploading(false);
     }
