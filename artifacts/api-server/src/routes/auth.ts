@@ -127,6 +127,7 @@ router.post("/auth/register", rateLimitAuth(), async (req, res): Promise<void> =
       res.status(409).json({ error: "This email cannot be registered." });
       return;
     }
+    console.error("[POST /api/auth/register] failed:", error);
     throw error;
   }
 });

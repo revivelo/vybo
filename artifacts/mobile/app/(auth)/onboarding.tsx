@@ -81,8 +81,12 @@ export default function OnboardingScreen() {
         relationshipIntentions: intentions,
       });
       router.replace('/(auth)/verification');
-    } catch {
-      setError(t('profileSaved'));
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : t('profileSaved'),
+      );
     } finally {
       setSaving(false);
     }
