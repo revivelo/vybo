@@ -84,60 +84,90 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
     .from(userPreferencesTable)
     .where(eq(userPreferencesTable.userId, viewer.id))
     .limit(1);
-  const [likedRows, passedRows, blockRows, candidates] = await Promise.all([
-    db
-      .select({ profileId: likesTable.targetId })
-      .from(likesTable)
-      .where(eq(likesTable.actorId, viewer.id)),
-    db
-      .select({ profileId: passesTable.targetId })
-      .from(passesTable)
-      .where(eq(passesTable.actorId, viewer.id)),
-    db
-      .select({ blockerId: blocksTable.blockerId, blockedId: blocksTable.blockedId })
-      .from(blocksTable)
-      .where(
-        or(
-          eq(blocksTable.blockerId, viewer.id),
-          eq(blocksTable.blockedId, viewer.id),
-        ),
-      ),
-    db
-      .select({
-        id: usersTable.id,
-        displayName: usersTable.displayName,
-        dateOfBirth: usersTable.dateOfBirth,
-        showAge: usersTable.showAge,
-        city: usersTable.city,
-        showCity: usersTable.showCity,
-        bio: usersTable.bio,
-        relationshipIntentions: usersTable.relationshipIntentions,
-        interests: usersTable.interests,
-        verificationStatus: usersTable.verificationStatus,
-        onboardingCompleted: usersTable.onboardingCompleted,
-        visibility: usersTable.visibility,
-        updatedAt: usersTable.updatedAt,
-      })
-      .from(usersTable)
-      .where(
-        and(
-          ne(usersTable.id, viewer.id),
-          eq(usersTable.verificationStatus, "VERIFIED"),
-          eq(usersTable.onboardingCompleted, true),
-          eq(usersTable.visibility, "ACTIVE"),
-        ),
-      )
-      .orderBy(desc(usersTable.updatedAt))
-      .limit(150),
-  ]);
 
-  const excludedIds = new Set([
-    ...likedRows.map((row) => row.profileId),
-    ...passedRows.map((row) => row.profileId),
-    ...blockRows.map((row) =>
+  const [likedRows, passedRows, blockRows, matchRows, candidates] =
+    await Promise.all([
+      db
+        .select({ profileId: likesTable.targetId })
+        .from(likesTable)
+        .where(eq(likesTable.actorId, viewer.id)),
+      db
+        .select({ profileId: passesTable.targetId })
+        .from(passesTable)
+        .where(eq(passesTable.actorId, viewer.id)),
+      db
+        .select({
+          blockerId: blocksTable.blockerId,
+          blockedId: blocksTable.blockedId,
+        })
+        .from(blocksTable)
+        .where(
+          or(
+            eq(blocksTable.blockerId, viewer.id),
+            eq(blocksTable.blockedId, viewer.id),
+          ),
+        ),
+      db
+        .select({
+          userA: matchesTable.userA,
+          userB: matchesTable.userB,
+          status: matchesTable.status,
+        })
+        .from(matchesTable)
+        .where(
+          or(
+            eq(matchesTable.userA, viewer.id),
+            eq(matchesTable.userB, viewer.id),
+          ),
+        ),
+      db
+        .select({
+          id: usersTable.id,
+          displayName: usersTable.displayName,
+          dateOfBirth: usersTable.dateOfBirth,
+          showAge: usersTable.showAge,
+          city: usersTable.city,
+          showCity: usersTable.showCity,
+          bio: usersTable.bio,
+          relationshipIntentions: usersTable.relationshipIntentions,
+          interests: usersTable.interests,
+          verificationStatus: usersTable.verificationStatus,
+          onboardingCompleted: usersTable.onboardingCompleted,
+          visibility: usersTable.visibility,
+          updatedAt: usersTable.updatedAt,
+        })
+        .from(usersTable)
+        .where(
+          and(
+            ne(usersTable.id, viewer.id),
+            eq(usersTable.verificationStatus, "VERIFIED"),
+            eq(usersTable.onboardingCompleted, true),
+            eq(usersTable.visibility, "ACTIVE"),
+          ),
+        )
+        .orderBy(desc(usersTable.updatedAt))
+        .limit(150),
+    ]);
+
+  const likedIds = new Set(likedRows.map((row) => row.profileId));
+  const passedIds = new Set(passedRows.map((row) => row.profileId));
+  const blockedIds = new Set(
+    blockRows.map((row) =>
       row.blockerId === viewer.id ? row.blockedId : row.blockerId,
     ),
-  ]);
+  );
+
+  const activeMatchIds = new Set<string>();
+  const endedMatchIds = new Set<string>();
+  for (const m of matchRows) {
+    const otherId = m.userA === viewer.id ? m.userB : m.userA;
+    if (m.status === "ACTIVE") {
+      activeMatchIds.add(otherId);
+    } else {
+      endedMatchIds.add(otherId);
+    }
+  }
+
   const minAge = preferences?.ageMin ?? 18;
   const maxAge = preferences?.ageMax ?? 99;
   const intentionPreferences = preferences?.relationshipIntentions ?? [];
@@ -145,7 +175,17 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
 
   const filteredCandidates = candidates
     .filter((candidate) => {
-      if (excludedIds.has(candidate.id)) return false;
+      if (blockedIds.has(candidate.id)) return false;
+      if (activeMatchIds.has(candidate.id)) return false;
+      if (passedIds.has(candidate.id)) return false;
+      if (likedIds.has(candidate.id)) return false;
+
+      if (endedMatchIds.has(candidate.id)) {
+        const isNearbyOrSameCity =
+          Boolean(viewerCity) && proximityScore(viewerCity, candidate.city) <= 1;
+        if (!isNearbyOrSameCity) return false;
+      }
+
       const age = ageFromBirthDate(candidate.dateOfBirth);
       if (age < minAge || age > maxAge) return false;
       if (
@@ -207,7 +247,8 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
     const baseProfile = toDiscoveryProfile(candidate, reason);
     return {
       ...baseProfile,
-      photoUrl: primaryPhotoByUser.get(candidate.id) ?? baseProfile.photoUrl ?? null,
+      photoUrl:
+        primaryPhotoByUser.get(candidate.id) ?? baseProfile.photoUrl ?? null,
     };
   });
 
@@ -253,6 +294,14 @@ router.post(
 
     if (body.data.decision === "PASS") {
       await db
+        .delete(likesTable)
+        .where(
+          and(
+            eq(likesTable.actorId, viewerId),
+            eq(likesTable.targetId, targetId),
+          ),
+        );
+      await db
         .insert(passesTable)
         .values({ actorId: viewerId, targetId })
         .onConflictDoNothing();
@@ -280,30 +329,42 @@ router.post(
 
       const userA = viewerId < targetId ? viewerId : targetId;
       const userB = viewerId < targetId ? targetId : viewerId;
-      const [insertedMatch] = await tx
-        .insert(matchesTable)
-        .values({ userA, userB, status: "ACTIVE" })
-        .onConflictDoNothing()
-        .returning();
-      const [match] = insertedMatch
-        ? [insertedMatch]
-        : await tx
-            .select()
-            .from(matchesTable)
-            .where(
-              and(
-                eq(matchesTable.userA, userA),
-                eq(matchesTable.userB, userB),
-                eq(matchesTable.status, "ACTIVE"),
-              ),
-            )
-            .limit(1);
+
+      const [existingMatch] = await tx
+        .select()
+        .from(matchesTable)
+        .where(
+          and(eq(matchesTable.userA, userA), eq(matchesTable.userB, userB)),
+        )
+        .limit(1);
+
+      let match = existingMatch;
+      if (existingMatch) {
+        if (existingMatch.status !== "ACTIVE") {
+          const [reactivated] = await tx
+            .update(matchesTable)
+            .set({ status: "ACTIVE", updatedAt: new Date() })
+            .where(eq(matchesTable.id, existingMatch.id))
+            .returning();
+          match = reactivated;
+        }
+      } else {
+        const [inserted] = await tx
+          .insert(matchesTable)
+          .values({ userA, userB, status: "ACTIVE" })
+          .returning();
+        match = inserted;
+      }
+
       if (!match) return false;
 
       await tx
         .insert(conversationsTable)
         .values({ matchId: match.id })
-        .onConflictDoNothing();
+        .onConflictDoUpdate({
+          target: conversationsTable.matchId,
+          set: { deletedAt: null },
+        });
       return true;
     });
 

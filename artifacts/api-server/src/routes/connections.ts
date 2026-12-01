@@ -11,6 +11,7 @@ import {
 import {
   conversationsTable,
   db,
+  likesTable,
   matchesTable,
   userPhotosTable,
   usersTable,
@@ -177,12 +178,33 @@ router.delete(
             ),
           ),
         )
-        .returning({ id: matchesTable.id });
+        .returning({
+          id: matchesTable.id,
+          userA: matchesTable.userA,
+          userB: matchesTable.userB,
+        });
       if (!match) return null;
+
       await tx
         .update(conversationsTable)
         .set({ deletedAt: new Date() })
         .where(eq(conversationsTable.matchId, match.id));
+
+      await tx
+        .delete(likesTable)
+        .where(
+          or(
+            and(
+              eq(likesTable.actorId, match.userA),
+              eq(likesTable.targetId, match.userB),
+            ),
+            and(
+              eq(likesTable.actorId, match.userB),
+              eq(likesTable.targetId, match.userA),
+            ),
+          ),
+        );
+
       return match;
     });
 

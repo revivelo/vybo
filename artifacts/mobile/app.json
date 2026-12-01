@@ -1,7 +1,8 @@
 {
   "expo": {
     "name": "Vínculo",
-    "slug": "mobile",
+    "slug": "seven",
+    "owner": "felomano",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -13,7 +14,9 @@
     "ios": {
       "supportsTablet": false
     },
-    "android": {},
+    "android": {
+      "package": "com.vinculo.app"
+    },
     "web": {
       "favicon": "./assets/images/icon.png",
       "output": "static"
@@ -25,6 +28,11 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "cb761435-42b2-4600-b33f-a04112b075cf"
+      }
     }
   }
 }
