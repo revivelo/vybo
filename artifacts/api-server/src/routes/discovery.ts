@@ -36,6 +36,14 @@ import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
+interface PreferencesWithDistance {
+  ageMin?: number | null;
+  ageMax?: number | null;
+  relationshipIntentions?: string[] | null;
+  maxDistanceKm?: number | null;
+  strictDistance?: boolean | null;
+}
+
 function normalizeCity(city?: string | null): string {
   if (!city) return "";
   return city
@@ -43,6 +51,26 @@ function normalizeCity(city?: string | null): string {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
+}
+
+function haversineDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const earthRadiusKm = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return earthRadiusKm * c;
 }
 
 function proximityScore(
@@ -79,11 +107,12 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const [preferences] = await db
+  const [rawPreferences] = await db
     .select()
     .from(userPreferencesTable)
     .where(eq(userPreferencesTable.userId, viewer.id))
     .limit(1);
+  const preferences = rawPreferences as PreferencesWithDistance | undefined;
 
   const [likedRows, passedRows, blockRows, matchRows, candidates] =
     await Promise.all([
@@ -121,21 +150,7 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
           ),
         ),
       db
-        .select({
-          id: usersTable.id,
-          displayName: usersTable.displayName,
-          dateOfBirth: usersTable.dateOfBirth,
-          showAge: usersTable.showAge,
-          city: usersTable.city,
-          showCity: usersTable.showCity,
-          bio: usersTable.bio,
-          relationshipIntentions: usersTable.relationshipIntentions,
-          interests: usersTable.interests,
-          verificationStatus: usersTable.verificationStatus,
-          onboardingCompleted: usersTable.onboardingCompleted,
-          visibility: usersTable.visibility,
-          updatedAt: usersTable.updatedAt,
-        })
+        .select()
         .from(usersTable)
         .where(
           and(
@@ -170,8 +185,36 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
 
   const minAge = preferences?.ageMin ?? 18;
   const maxAge = preferences?.ageMax ?? 99;
+  const maxDistanceKm = preferences?.maxDistanceKm ?? 50;
+  const strictDistance = Boolean(preferences?.strictDistance);
   const intentionPreferences = preferences?.relationshipIntentions ?? [];
   const viewerCity = normalizeCity(viewer.city);
+
+  const viewerRecord = viewer as Record<string, unknown>;
+  const viewerLat =
+    typeof viewerRecord.latitude === "number" ? viewerRecord.latitude : null;
+  const viewerLon =
+    typeof viewerRecord.longitude === "number" ? viewerRecord.longitude : null;
+
+  const getDistanceKm = (
+    candidate: (typeof candidates)[number],
+  ): number | null => {
+    const candRecord = candidate as Record<string, unknown>;
+    const candLat =
+      typeof candRecord.latitude === "number" ? candRecord.latitude : null;
+    const candLon =
+      typeof candRecord.longitude === "number" ? candRecord.longitude : null;
+
+    if (
+      viewerLat !== null &&
+      viewerLon !== null &&
+      candLat !== null &&
+      candLon !== null
+    ) {
+      return haversineDistanceKm(viewerLat, viewerLon, candLat, candLon);
+    }
+    return null;
+  };
 
   const filteredCandidates = candidates
     .filter((candidate) => {
@@ -180,10 +223,21 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
       if (passedIds.has(candidate.id)) return false;
       if (likedIds.has(candidate.id)) return false;
 
+      const distanceKm = getDistanceKm(candidate);
+      const cityProx = proximityScore(viewerCity, candidate.city);
+      const isWithinRadius =
+        distanceKm !== null ? distanceKm <= maxDistanceKm : cityProx <= 1;
+
       if (endedMatchIds.has(candidate.id)) {
         const isNearbyOrSameCity =
-          Boolean(viewerCity) && proximityScore(viewerCity, candidate.city) <= 1;
+          distanceKm !== null
+            ? distanceKm <= maxDistanceKm
+            : Boolean(viewerCity) && cityProx <= 1;
         if (!isNearbyOrSameCity) return false;
+      }
+
+      if (strictDistance && !isWithinRadius) {
+        return false;
       }
 
       const age = ageFromBirthDate(candidate.dateOfBirth);
@@ -199,9 +253,20 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
       return true;
     })
     .sort((a, b) => {
-      const proxDiff =
-        proximityScore(viewerCity, a.city) - proximityScore(viewerCity, b.city);
-      if (proxDiff !== 0) return proxDiff;
+      const distA = getDistanceKm(a);
+      const distB = getDistanceKm(b);
+
+      if (distA !== null && distB !== null) {
+        const insideA = distA <= maxDistanceKm ? 0 : 1;
+        const insideB = distB <= maxDistanceKm ? 0 : 1;
+        if (insideA !== insideB) return insideA - insideB;
+        if (Math.abs(distA - distB) > 1) return distA - distB;
+      } else {
+        const proxDiff =
+          proximityScore(viewerCity, a.city) - proximityScore(viewerCity, b.city);
+        if (proxDiff !== 0) return proxDiff;
+      }
+
       return b.updatedAt.getTime() - a.updatedAt.getTime();
     })
     .slice(0, query.data.limit ?? 12);

@@ -1,7 +1,48 @@
 import * as zod from "zod";
+import {
+  CompleteOnboardingBody as BaseCompleteOnboardingBody,
+  CompleteOnboardingResponse as BaseCompleteOnboardingResponse,
+  GetProfileResponse as BaseGetProfileResponse,
+  UpdateProfileBody as BaseUpdateProfileBody,
+  UpdateProfileResponse as BaseUpdateProfileResponse,
+} from "./generated/api";
 
 export * from "./generated/api";
 export * from "./generated/types";
+
+const locationFieldsSchema = {
+  latitude: zod.number().min(-90).max(90).nullable().optional(),
+  longitude: zod.number().min(-180).max(180).nullable().optional(),
+  maxDistanceKm: zod.number().int().min(1).max(1000).optional(),
+  strictDistance: zod.boolean().optional(),
+};
+
+const locationResponseFieldsSchema = {
+  latitude: zod.number().nullable().optional(),
+  longitude: zod.number().nullable().optional(),
+  maxDistanceKm: zod.number().int().optional(),
+  strictDistance: zod.boolean().optional(),
+};
+
+export const GetProfileResponse = BaseGetProfileResponse.extend(
+  locationResponseFieldsSchema,
+);
+
+export const UpdateProfileBody = BaseUpdateProfileBody.extend(
+  locationFieldsSchema,
+);
+
+export const UpdateProfileResponse = BaseUpdateProfileResponse.extend(
+  locationResponseFieldsSchema,
+);
+
+export const CompleteOnboardingBody = BaseCompleteOnboardingBody.extend(
+  locationFieldsSchema,
+);
+
+export const CompleteOnboardingResponse = BaseCompleteOnboardingResponse.extend(
+  locationResponseFieldsSchema,
+);
 
 const photoDataUriSchema = zod.string().refine(
   (val) =>

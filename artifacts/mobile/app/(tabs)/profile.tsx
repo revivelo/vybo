@@ -3,19 +3,24 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
   Pressable,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import {
   AppButton,
   AppScreen,
+  Field,
   Notice,
   PageTitle,
+  SelectableChip,
 } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
@@ -38,6 +43,7 @@ interface PhotosApiResponse {
 }
 
 const FALLBACK_DOMAIN = 'trust-dating-platform--felomanooficial.replit.app';
+const distancePresetsKm = [10, 25, 50, 100] as const;
 
 function resolveApiBaseUrl(): string {
   const domain =
@@ -62,13 +68,46 @@ async function parseApiJson(res: Response): Promise<PhotosApiResponse> {
 
 export default function ProfileScreen() {
   const colors = useColors();
-  const { user, session, profile, signOut } = useAuth();
+  const { user, session, profile, refreshProfile, signOut } = useAuth();
   const { locale, setLocale, t } = useLocale();
   const { mode, toggleMode } = useThemeMode();
 
   const [photos, setPhotos] = useState<UserPhotoItem[]>([]);
   const [loadingPhotos, setLoadingPhotos] = useState(false);
   const [uploading, setUploading] = useState(false);
+
+  const [city, setCity] = useState(profile?.city ?? '');
+  const [coords, setCoords] = useState<{
+    latitude: number | null;
+    longitude: number | null;
+  }>({
+    latitude: profile?.latitude ?? null,
+    longitude: profile?.longitude ?? null,
+  });
+  const [maxDistanceKm, setMaxDistanceKm] = useState<number>(
+    profile?.maxDistanceKm ?? 50,
+  );
+  const [strictDistance, setStrictDistance] = useState<boolean>(
+    Boolean(profile?.strictDistance),
+  );
+  const [detectingLocation, setDetectingLocation] = useState(false);
+  const [savingLocation, setSavingLocation] = useState(false);
+
+  useEffect(() => {
+    setCity(profile?.city ?? '');
+    setCoords({
+      latitude: profile?.latitude ?? null,
+      longitude: profile?.longitude ?? null,
+    });
+    setMaxDistanceKm(profile?.maxDistanceKm ?? 50);
+    setStrictDistance(Boolean(profile?.strictDistance));
+  }, [
+    profile?.city,
+    profile?.latitude,
+    profile?.longitude,
+    profile?.maxDistanceKm,
+    profile?.strictDistance,
+  ]);
 
   const isVerified = profile?.verificationStatus === 'VERIFIED';
   const avatarPhoto = photos.find((p) => p.isAvatar) ?? photos[0] ?? null;
@@ -105,6 +144,108 @@ export default function ProfileScreen() {
   useEffect(() => {
     void loadPhotos();
   }, [loadPhotos]);
+
+  const handleDetectLocation = async () => {
+    Keyboard.dismiss();
+    setDetectingLocation(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          locale === 'es' ? 'Permiso denegado' : 'Permission denied',
+          locale === 'es'
+            ? 'Permite el acceso a la ubicación o escribe tu ciudad manualmente.'
+            : 'Allow location access or enter your city manually.',
+        );
+        return;
+      }
+
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const { latitude, longitude } = position.coords;
+      setCoords({ latitude, longitude });
+
+      const [place] = await Location.reverseGeocodeAsync({
+        latitude,
+        longitude,
+      });
+      const detectedCity =
+        place?.city || place?.subregion || place?.region || '';
+      if (detectedCity) {
+        setCity(detectedCity);
+      }
+    } catch {
+      Alert.alert(
+        locale === 'es' ? 'Error de ubicación' : 'Location error',
+        locale === 'es'
+          ? 'No se pudo detectar tu ubicación actual.'
+          : 'Could not detect your current location.',
+      );
+    } finally {
+      setDetectingLocation(false);
+    }
+  };
+
+  const handleSaveLocationPreferences = async () => {
+    Keyboard.dismiss();
+    const trimmedCity = city.trim();
+    if (!trimmedCity) {
+      Alert.alert(
+        locale === 'es' ? 'Ciudad requerida' : 'City required',
+        locale === 'es'
+          ? 'Indica o detecta tu ciudad antes de guardar.'
+          : 'Enter or detect your city before saving.',
+      );
+      return;
+    }
+
+    setSavingLocation(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(`${API_BASE_URL}/profile`, {
+        method: 'PATCH',
+        headers,
+        credentials: 'omit',
+        body: JSON.stringify({
+          city: trimmedCity,
+          showCity: true,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          maxDistanceKm,
+          strictDistance,
+        }),
+      });
+      const data = await parseApiJson(res);
+      if (!res.ok) {
+        Alert.alert(
+          locale === 'es' ? `Error (${res.status})` : `Save error (${res.status})`,
+          data?.error ||
+            (locale === 'es'
+              ? 'No se pudieron guardar los cambios de ubicación.'
+              : 'Could not save location settings.'),
+        );
+        return;
+      }
+
+      await refreshProfile();
+      Alert.alert(
+        locale === 'es' ? 'Guardado' : 'Saved',
+        locale === 'es'
+          ? 'Tu ciudad y rango de distancia se actualizaron.'
+          : 'Your city and distance range were updated.',
+      );
+    } catch {
+      Alert.alert(
+        locale === 'es' ? 'Error de conexión' : 'Connection error',
+        locale === 'es'
+          ? 'No se pudo conectar con el servidor.'
+          : 'Could not reach the server.',
+      );
+    } finally {
+      setSavingLocation(false);
+    }
+  };
 
   const pickAndUploadPhoto = async (asAvatar: boolean) => {
     if (!isVerified) {
@@ -283,6 +424,11 @@ export default function ProfileScreen() {
           <Text style={[styles.email, { color: colors.mutedForeground }]}>
             {user?.email}
           </Text>
+          {profile?.city ? (
+            <Text style={[styles.cityBadgeText, { color: colors.primary }]}>
+              {profile.city} · {maxDistanceKm} km
+            </Text>
+          ) : null}
           <Text style={[styles.hint, { color: colors.mutedForeground }]}>
             {isVerified
               ? locale === 'es'
@@ -293,6 +439,108 @@ export default function ProfileScreen() {
                 : 'Verify your profile to customize photos'}
           </Text>
         </View>
+      </View>
+
+      <View
+        style={[
+          styles.settings,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
+        <View style={styles.locationHeader}>
+          <Text style={[styles.section, { color: colors.foreground }]}>
+            {locale === 'es' ? 'Ubicación y distancia' : 'Location & distance'}
+          </Text>
+          <Pressable
+            onPress={() => void handleDetectLocation()}
+            disabled={detectingLocation}
+            style={[
+              styles.detectBtn,
+              { backgroundColor: colors.secondary },
+            ]}
+            testID="profile-detect-city"
+          >
+            {detectingLocation ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Feather name="map-pin" size={13} color={colors.primary} />
+            )}
+            <Text style={[styles.detectBtnText, { color: colors.primary }]}>
+              {locale === 'es' ? 'Usar ubicación' : 'Use location'}
+            </Text>
+          </Pressable>
+        </View>
+
+        <Field
+          label={locale === 'es' ? 'Ciudad' : 'City'}
+          value={city}
+          onChangeText={(value) => {
+            setCity(value);
+            setCoords({ latitude: null, longitude: null });
+          }}
+          placeholder={
+            locale === 'es'
+              ? 'Ej. Málaga, Madrid, Buenos Aires'
+              : 'e.g. Malaga, Madrid, Buenos Aires'
+          }
+          maxLength={80}
+          autoCapitalize="words"
+          testID="profile-city"
+        />
+
+        <View style={styles.radiusHeader}>
+          <Text style={[styles.subLabel, { color: colors.foreground }]}>
+            {locale === 'es' ? 'Radio de búsqueda' : 'Search radius'}
+          </Text>
+          <Text style={[styles.radiusValue, { color: colors.primary }]}>
+            {maxDistanceKm} km
+          </Text>
+        </View>
+
+        <View style={styles.chips}>
+          {distancePresetsKm.map((km) => (
+            <SelectableChip
+              key={km}
+              label={`${km} km`}
+              selected={maxDistanceKm === km}
+              onPress={() => setMaxDistanceKm(km)}
+              testID={`profile-distance-${km}`}
+            />
+          ))}
+        </View>
+
+        <View style={styles.switchRow}>
+          <View style={styles.switchTextCol}>
+            <Text style={[styles.switchTitle, { color: colors.foreground }]}>
+              {locale === 'es'
+                ? 'Solo mostrar dentro de este rango'
+                : 'Only show within this range'}
+            </Text>
+            <Text style={[styles.hint, { color: colors.mutedForeground }]}>
+              {locale === 'es'
+                ? 'Si está activo, se ocultan perfiles más lejos de tu radio.'
+                : 'When enabled, profiles beyond your radius are hidden.'}
+            </Text>
+          </View>
+          <Switch
+            value={strictDistance}
+            onValueChange={setStrictDistance}
+            trackColor={{
+              false: colors.border,
+              true: colors.primary,
+            }}
+            testID="profile-strict-distance"
+          />
+        </View>
+
+        <AppButton
+          label={
+            locale === 'es' ? 'Guardar ubicación y rango' : 'Save location & range'
+          }
+          onPress={() => void handleSaveLocationPreferences()}
+          loading={savingLocation}
+          testID="profile-save-location"
+        />
       </View>
 
       <Notice
@@ -475,8 +723,42 @@ const styles = StyleSheet.create({
   profileText: { flex: 1, gap: 4 },
   name: { fontSize: 19, fontWeight: '700', fontFamily: 'Georgia' },
   email: { fontSize: 12 },
+  cityBadgeText: { fontSize: 12, fontWeight: '700' },
   hint: { fontSize: 12, marginTop: 2 },
   settings: { gap: 13, padding: 16, borderRadius: 20, borderWidth: 1 },
+  locationHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  detectBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  detectBtnText: { fontSize: 12, fontWeight: '700' },
+  radiusHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  subLabel: { fontSize: 13, fontWeight: '700' },
+  radiusValue: { fontSize: 14, fontWeight: '800' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: 2,
+  },
+  switchTextCol: { flex: 1, gap: 2 },
+  switchTitle: { fontSize: 13, fontWeight: '700' },
   galleryHeader: {
     flexDirection: 'row',
     alignItems: 'center',

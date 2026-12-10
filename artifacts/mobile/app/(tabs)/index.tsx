@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
@@ -19,10 +20,19 @@ import {
   useGetDiscoverProfiles,
   type DiscoveryProfile,
 } from '@workspace/api-client-react';
-import { AppScreen, EmptyState, IconAction, Notice, PageTitle } from '@/components/ui';
+import {
+  AppButton,
+  AppScreen,
+  EmptyState,
+  IconAction,
+  Notice,
+  PageTitle,
+} from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useColors } from '@/hooks/useColors';
+
+const DISCOVER_LIMIT = 12;
 
 export default function DiscoverScreen() {
   const colors = useColors();
@@ -30,15 +40,50 @@ export default function DiscoverScreen() {
   const { configured, user } = useAuth();
   const queryClient = useQueryClient();
   const [pendingId, setPendingId] = React.useState<string | null>(null);
+  const [refreshing, setRefreshing] = React.useState(false);
+
+  const discoverQueryKey = React.useMemo(
+    () => getGetDiscoverProfilesQueryKey({ limit: DISCOVER_LIMIT }),
+    [],
+  );
+
   const decisionMutation = useDecideOnProfile();
   const recommendations = useGetDiscoverProfiles(
-    { limit: 12 },
+    { limit: DISCOVER_LIMIT },
     {
       query: {
         enabled: configured && Boolean(user),
-        staleTime: 30_000,
+        staleTime: 15_000,
       },
     },
+  );
+
+  const refetchRecommendations = recommendations.refetch;
+
+  const handleRefresh = useCallback(async () => {
+    if (!configured || !user || refreshing) return;
+    setRefreshing(true);
+    try {
+      await queryClient.invalidateQueries({ queryKey: discoverQueryKey });
+      await refetchRecommendations({ cancelRefetch: false });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [
+    configured,
+    user,
+    refreshing,
+    queryClient,
+    discoverQueryKey,
+    refetchRecommendations,
+  ]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!configured || !user) return;
+      void queryClient.invalidateQueries({ queryKey: discoverQueryKey });
+      void refetchRecommendations({ cancelRefetch: false });
+    }, [configured, user, queryClient, discoverQueryKey, refetchRecommendations]),
   );
 
   const decide = async (profileId: string, interested: boolean) => {
@@ -57,9 +102,7 @@ export default function DiscoverScreen() {
         void Haptics.selectionAsync().catch(() => undefined);
       }
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: getGetDiscoverProfilesQueryKey({ limit: 12 }),
-        }),
+        queryClient.invalidateQueries({ queryKey: discoverQueryKey }),
         queryClient.invalidateQueries({ queryKey: getGetConnectionsQueryKey() }),
         queryClient.invalidateQueries({ queryKey: getGetConversationsQueryKey() }),
       ]);
@@ -77,7 +120,13 @@ export default function DiscoverScreen() {
   };
 
   const intentionText = (intention: string) => {
-    const keys: Record<string, 'intentionRelationship' | 'intentionDating' | 'intentionFriendship' | 'intentionCompanionship'> = {
+    const keys: Record<
+      string,
+      | 'intentionRelationship'
+      | 'intentionDating'
+      | 'intentionFriendship'
+      | 'intentionCompanionship'
+    > = {
       relationship: 'intentionRelationship',
       dating: 'intentionDating',
       friendship: 'intentionFriendship',
@@ -86,24 +135,32 @@ export default function DiscoverScreen() {
     return keys[intention] ? t(keys[intention]) : intention;
   };
 
+  const isBusyRefreshing = refreshing || recommendations.isFetching;
+
   return (
     <AppScreen scroll tabbed contentStyle={styles.content}>
       <View style={styles.header}>
         <View style={styles.heading}>
           <Text style={[styles.eyebrow, { color: colors.primary }]}>
-            VÍNCULO / 01 · {locale.toUpperCase()}
+            SEVEN / 01 · {locale.toUpperCase()}
           </Text>
           <PageTitle
             title={t('discover')}
             subtitle={t('whyRecommended')}
           />
         </View>
-        <IconAction
-          icon="refresh-cw"
-          label={t('retry')}
-          onPress={() => void recommendations.refetch()}
-          testID="discover-refresh"
-        />
+        <View style={styles.headerActions}>
+          {isBusyRefreshing ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : null}
+          <IconAction
+            icon="refresh-cw"
+            label={t('retry')}
+            disabled={isBusyRefreshing}
+            onPress={() => void handleRefresh()}
+            testID="discover-refresh"
+          />
+        </View>
       </View>
 
       {recommendations.isLoading ? (
@@ -132,6 +189,18 @@ export default function DiscoverScreen() {
             title={t('emptyDiscoverTitle')}
             body={t('emptyDiscoverBody')}
           />
+          <View style={styles.emptyActions}>
+            <AppButton
+              label={
+                locale === 'es'
+                  ? 'Ajustar distancia y ciudad'
+                  : 'Adjust distance & city'
+              }
+              variant="secondary"
+              onPress={() => router.push('/(tabs)/profile')}
+              testID="discover-empty-profile"
+            />
+          </View>
         </View>
       ) : null}
 
@@ -269,6 +338,7 @@ const styles = StyleSheet.create({
   content: { paddingTop: 16, gap: 17 },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
   heading: { flex: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.7, marginBottom: 8 },
   loading: { minHeight: 330, alignItems: 'center', justifyContent: 'center' },
   loadingCard: { borderWidth: 1, borderRadius: 24, overflow: 'hidden' },
@@ -277,7 +347,8 @@ const styles = StyleSheet.create({
   skeletonLine: { height: 12, borderRadius: 7, width: '72%' },
   skeletonTitle: { width: '56%', height: 19 },
   skeletonCopy: { width: '92%', marginTop: 5 },
-  empty: { flex: 1, minHeight: 330 },
+  empty: { flex: 1, minHeight: 330, gap: 14 },
+  emptyActions: { paddingHorizontal: 16 },
   profileCard: { borderWidth: 1, borderRadius: 24, overflow: 'hidden', shadowColor: '#153D48', shadowOpacity: 0.08, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 3 },
   photo: { width: '100%', height: 390 },
   photoFallback: { width: '100%', height: 330, alignItems: 'center', justifyContent: 'center' },

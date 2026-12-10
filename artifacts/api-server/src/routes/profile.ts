@@ -24,7 +24,20 @@ import { requireAuth } from "../middlewares/auth";
 const router: IRouter = Router();
 const MAX_PHOTOS_PER_USER = 6;
 
-function publicProfile(user: typeof usersTable.$inferSelect) {
+type ProfileInputExtras = {
+  latitude?: number | null;
+  longitude?: number | null;
+  maxDistanceKm?: number;
+  strictDistance?: boolean;
+};
+
+function publicProfile(
+  user: typeof usersTable.$inferSelect,
+  preferences?: {
+    maxDistanceKm?: number | null;
+    strictDistance?: boolean | null;
+  } | null,
+) {
   return {
     id: user.id,
     email: user.email,
@@ -34,12 +47,25 @@ function publicProfile(user: typeof usersTable.$inferSelect) {
     relationshipIntentions: user.relationshipIntentions,
     interests: user.interests,
     city: user.city,
+    latitude: (user as Record<string, unknown>).latitude ?? null,
+    longitude: (user as Record<string, unknown>).longitude ?? null,
+    maxDistanceKm: preferences?.maxDistanceKm ?? 50,
+    strictDistance: preferences?.strictDistance ?? false,
     showAge: user.showAge,
     showCity: user.showCity,
     onboardingCompleted: user.onboardingCompleted,
     verificationStatus: user.verificationStatus,
     visibility: user.visibility,
   };
+}
+
+async function getUserPreferences(userId: string) {
+  const [pref] = await db
+    .select()
+    .from(userPreferencesTable)
+    .where(eq(userPreferencesTable.userId, userId))
+    .limit(1);
+  return pref ?? null;
 }
 
 async function listUserPhotos(userId: string) {
@@ -64,7 +90,10 @@ router.get("/profile", requireAuth, async (req, res): Promise<void> => {
     res.status(404).json({ error: "Profile not found." });
     return;
   }
-  res.json(validateResponse(GetProfileResponse, publicProfile(user)));
+  const preferences = await getUserPreferences(user.id);
+  res.json(
+    validateResponse(GetProfileResponse, publicProfile(user, preferences)),
+  );
 });
 
 router.patch(
@@ -78,19 +107,27 @@ router.patch(
     }
 
     const input = parsed.data;
+    const raw = req.body as ProfileInputExtras;
+    const normalizedCity = input.city?.trim() || null;
+
+    const userUpdates: Record<string, unknown> = {
+      displayName: input.displayName.trim(),
+      bio: input.bio.trim(),
+      relationshipIntentions: input.relationshipIntentions,
+      interests: input.interests ?? [],
+      city: normalizedCity,
+      showAge: input.showAge ?? false,
+      showCity: input.showCity ?? Boolean(normalizedCity),
+      onboardingCompleted: true,
+      updatedAt: new Date(),
+    };
+
+    if (raw.latitude !== undefined) userUpdates.latitude = raw.latitude;
+    if (raw.longitude !== undefined) userUpdates.longitude = raw.longitude;
+
     const [user] = await db
       .update(usersTable)
-      .set({
-        displayName: input.displayName.trim(),
-        bio: input.bio.trim(),
-        relationshipIntentions: input.relationshipIntentions,
-        interests: input.interests ?? [],
-        city: input.city?.trim() || null,
-        showAge: input.showAge ?? false,
-        showCity: input.showCity ?? false,
-        onboardingCompleted: true,
-        updatedAt: new Date(),
-      })
+      .set(userUpdates as Partial<typeof usersTable.$inferInsert>)
       .where(eq(usersTable.id, req.auth!.userId))
       .returning();
 
@@ -99,28 +136,40 @@ router.patch(
       return;
     }
 
-    if (
-      input.relationshipIntentions.length > 0 ||
-      input.interests?.length ||
-      input.city !== undefined
-    ) {
-      await db
-        .insert(userPreferencesTable)
-        .values({
-          userId: user.id,
+    const maxDistanceKm =
+      typeof raw.maxDistanceKm === "number" && raw.maxDistanceKm > 0
+        ? Math.round(raw.maxDistanceKm)
+        : 50;
+    const strictDistance =
+      typeof raw.strictDistance === "boolean" ? raw.strictDistance : false;
+
+    const prefValues: Record<string, unknown> = {
+      userId: user.id,
+      relationshipIntentions: input.relationshipIntentions,
+      maxDistanceKm,
+      strictDistance,
+      updatedAt: new Date(),
+    };
+
+    const [savedPref] = await db
+      .insert(userPreferencesTable)
+      .values(prefValues as typeof userPreferencesTable.$inferInsert)
+      .onConflictDoUpdate({
+        target: userPreferencesTable.userId,
+        set: {
           relationshipIntentions: input.relationshipIntentions,
-        })
-        .onConflictDoUpdate({
-          target: userPreferencesTable.userId,
-          set: {
-            relationshipIntentions: input.relationshipIntentions,
-            updatedAt: new Date(),
-          },
-        });
-    }
+          maxDistanceKm,
+          strictDistance,
+          updatedAt: new Date(),
+        } as Partial<typeof userPreferencesTable.$inferInsert>,
+      })
+      .returning();
 
     res.json(
-      validateResponse(CompleteOnboardingResponse, publicProfile(user)),
+      validateResponse(
+        CompleteOnboardingResponse,
+        publicProfile(user, savedPref),
+      ),
     );
   },
 );
@@ -133,31 +182,81 @@ router.patch("/profile", requireAuth, async (req, res): Promise<void> => {
   }
 
   const input = parsed.data;
-  const updates: Partial<typeof usersTable.$inferInsert> = {
+  const raw = req.body as ProfileInputExtras;
+  const updates: Record<string, unknown> = {
     updatedAt: new Date(),
   };
-  if (input.displayName !== undefined) updates.displayName = input.displayName.trim();
+
+  if (input.displayName !== undefined) {
+    updates.displayName = input.displayName.trim();
+  }
   if (input.bio !== undefined) updates.bio = input.bio.trim();
   if (input.relationshipIntentions !== undefined) {
     updates.relationshipIntentions = input.relationshipIntentions;
   }
   if (input.interests !== undefined) updates.interests = input.interests;
   if (input.city !== undefined) updates.city = input.city?.trim() || null;
+  if (raw.latitude !== undefined) updates.latitude = raw.latitude;
+  if (raw.longitude !== undefined) updates.longitude = raw.longitude;
   if (input.showAge !== undefined) updates.showAge = input.showAge;
   if (input.showCity !== undefined) updates.showCity = input.showCity;
   if (input.visibility !== undefined) updates.visibility = input.visibility;
 
   const [user] = await db
     .update(usersTable)
-    .set(updates)
+    .set(updates as Partial<typeof usersTable.$inferInsert>)
     .where(eq(usersTable.id, req.auth!.userId))
     .returning();
+
   if (!user) {
     res.status(404).json({ error: "Profile not found." });
     return;
   }
 
-  res.json(validateResponse(UpdateProfileResponse, publicProfile(user)));
+  let preferences = await getUserPreferences(user.id);
+  const hasDistanceUpdate =
+    raw.maxDistanceKm !== undefined || raw.strictDistance !== undefined;
+
+  if (hasDistanceUpdate || input.relationshipIntentions !== undefined) {
+    const nextMaxDistance =
+      typeof raw.maxDistanceKm === "number" && raw.maxDistanceKm > 0
+        ? Math.round(raw.maxDistanceKm)
+        : (preferences?.maxDistanceKm ?? 50);
+    const nextStrictDistance =
+      typeof raw.strictDistance === "boolean"
+        ? raw.strictDistance
+        : (preferences?.strictDistance ?? false);
+    const nextIntentions =
+      input.relationshipIntentions ??
+      preferences?.relationshipIntentions ??
+      user.relationshipIntentions;
+
+    const [savedPref] = await db
+      .insert(userPreferencesTable)
+      .values({
+        userId: user.id,
+        relationshipIntentions: nextIntentions,
+        maxDistanceKm: nextMaxDistance,
+        strictDistance: nextStrictDistance,
+        updatedAt: new Date(),
+      } as typeof userPreferencesTable.$inferInsert)
+      .onConflictDoUpdate({
+        target: userPreferencesTable.userId,
+        set: {
+          relationshipIntentions: nextIntentions,
+          maxDistanceKm: nextMaxDistance,
+          strictDistance: nextStrictDistance,
+          updatedAt: new Date(),
+        } as Partial<typeof userPreferencesTable.$inferInsert>,
+      })
+      .returning();
+
+    preferences = savedPref ?? preferences;
+  }
+
+  res.json(
+    validateResponse(UpdateProfileResponse, publicProfile(user, preferences)),
+  );
 });
 
 router.get("/profile/photos", requireAuth, async (req, res): Promise<void> => {

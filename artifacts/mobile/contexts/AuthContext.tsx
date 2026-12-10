@@ -23,6 +23,10 @@ export interface AuthProfile {
   relationshipIntentions?: string[];
   interests?: string[];
   city?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  maxDistanceKm?: number | null;
+  strictDistance?: boolean | null;
   showAge?: boolean;
   showCity?: boolean;
   onboardingCompleted?: boolean;
@@ -47,6 +51,12 @@ export interface AuthSession {
 export interface OnboardingProfileInput {
   displayName: string;
   bio: string;
+  city: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  maxDistanceKm?: number;
+  strictDistance?: boolean;
+  showCity?: boolean;
   relationshipIntentions: Array<
     'relationship' | 'dating' | 'friendship' | 'companionship'
   >;
@@ -271,13 +281,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('Authentication required');
       }
 
+      const normalizedInput: OnboardingProfileInput = {
+        ...input,
+        city: input.city.trim(),
+        latitude: input.latitude ?? null,
+        longitude: input.longitude ?? null,
+        maxDistanceKm: input.maxDistanceKm ?? 50,
+        strictDistance: input.strictDistance ?? false,
+        showCity: input.showCity ?? true,
+      };
+
       const response = await fetch(`${apiBase}/api/profile/onboarding`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(input),
+        body: JSON.stringify(normalizedInput),
       });
 
       const payload = (await response.json()) as AuthProfile & {
@@ -291,14 +311,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const updatedProfile = payload?.id ? payload : payload?.profile ?? null;
       if (updatedProfile) {
-        setUser(updatedProfile);
-        setProfile(updatedProfile);
+        const mergedProfile: AuthProfile = {
+          ...updatedProfile,
+          city: updatedProfile.city ?? normalizedInput.city,
+          latitude: updatedProfile.latitude ?? normalizedInput.latitude,
+          longitude: updatedProfile.longitude ?? normalizedInput.longitude,
+          maxDistanceKm:
+            updatedProfile.maxDistanceKm ?? normalizedInput.maxDistanceKm,
+          strictDistance:
+            updatedProfile.strictDistance ?? normalizedInput.strictDistance,
+          showCity: updatedProfile.showCity ?? normalizedInput.showCity,
+        };
+        setUser(mergedProfile);
+        setProfile(mergedProfile);
       } else {
         await fetchCurrentState(token);
       }
     },
     [apiBase, fetchCurrentState, session?.accessToken],
   );
+
   const refreshProfile = useCallback(async () => {
     const token = session?.accessToken ?? (await getStoredAccessToken());
     return fetchCurrentState(token ?? null);

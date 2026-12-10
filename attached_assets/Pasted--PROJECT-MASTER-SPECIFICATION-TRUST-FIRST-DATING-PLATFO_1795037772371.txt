@@ -1,0 +1,1235 @@
+# PROJECT MASTER SPECIFICATION
+# TRUST-FIRST DATING PLATFORM
+## Native Mobile Application — Android & iOS
+
+Act as a senior product architect, senior React Native engineer, backend engineer, UI/UX designer, cybersecurity specialist, and technical product manager.
+
+Your task is to design and build a complete, modern, scalable dating application for Android and iOS.
+
+This is not another Tinder clone.
+
+The product must introduce a different philosophy into online dating:
+
+**REAL PEOPLE. REAL CONNECTIONS. BUILT ON TRUST.**
+
+The platform must make it easier and safer for adults to meet real people without artificial payment restrictions, fake profiles, bots, misleading identity information, or manipulative engagement mechanics.
+
+Trust, authenticity, privacy, and simplicity must be the foundation of the entire product.
+
+Do not build only a landing page, clickable prototype, or static UI mockup.
+
+Build a functional mobile application with a real backend, persistent database, authentication, user profiles, matching, messaging, verification architecture, reporting, moderation, and administration.
+
+---
+
+# 1. PRODUCT VISION
+
+Build a free-first, trust-first dating platform for adults aged 18 and above.
+
+Target audience:
+- General adult population.
+- People looking for relationships, dating, companionship, and meaningful connections.
+- Users with different relationship intentions.
+- International users in future expansion.
+
+The application must be inclusive, intuitive, accessible, and easy to use.
+
+Core principles:
+
+1. Real people, not fake profiles.
+2. Free access to essential dating features.
+3. Privacy by default.
+4. Transparent identity verification.
+5. Secure communication.
+6. Intelligent fraud prevention.
+7. Authentic photographs and presentations.
+8. Meaningful connections instead of endless swiping.
+9. Safe transition from online conversations to real-world meetings.
+
+The application must never charge users to:
+- See who liked them.
+- View profiles.
+- Match with someone.
+- Send or receive messages.
+- Access basic verification.
+- Use essential safety tools.
+- Block or report users.
+
+Do not implement paid boosts, paid Likes, paid messaging, or artificial restrictions designed to force subscriptions.
+
+---
+
+# 2. PRODUCT POSITIONING
+
+Main positioning:
+
+"Real People. Real Connections."
+
+Supporting message:
+
+"A better way to meet. Built on trust."
+
+Brand personality:
+- Modern.
+- Human.
+- Minimalist.
+- Premium but approachable.
+- Trustworthy.
+- International.
+- Technology-driven without feeling robotic.
+
+The interface must feel like a premium consumer application, not a corporate dashboard.
+
+Use a sophisticated, clean, modern visual system.
+
+Suggested visual direction:
+- Dark charcoal or near-black primary backgrounds.
+- White typography.
+- Soft neutral surfaces.
+- Restrained violet or blue accents.
+- Green for successful verification.
+- Clear, consistent icons.
+- Elegant cards and subtle animations.
+- Generous spacing.
+- Rounded corners.
+- High-quality profile photography.
+
+Do not use excessive gradients, neon effects, excessive glassmorphism, or cluttered interfaces.
+
+Create a complete design system with reusable components, colors, typography, spacing, buttons, inputs, cards, badges, dialogs, and navigation.
+
+The design must support both dark and light modes, with dark mode as the initial default.
+
+---
+
+# 3. TECHNOLOGY STACK
+
+Build a real cross-platform mobile application.
+
+## Frontend
+
+Use:
+- React Native.
+- Expo.
+- TypeScript.
+- Expo Router.
+- React Query / TanStack Query.
+- Zustand or an equivalent lightweight state-management solution.
+- React Hook Form.
+- Zod validation.
+
+Use native-compatible components and navigation.
+
+The application must be designed for:
+- Android phones.
+- iPhones.
+- Different screen sizes.
+- Safe areas.
+- Native keyboard behavior.
+- Push notifications.
+- Camera and microphone permissions.
+- Image upload.
+- Location permissions.
+
+Do not build a responsive website and call it a mobile application.
+
+A web-based administrative panel may be developed separately.
+
+## Backend
+
+Use:
+- Supabase.
+- PostgreSQL.
+- Supabase Auth.
+- Supabase Storage.
+- Supabase Realtime.
+- Supabase Edge Functions or secure backend services where appropriate.
+
+Use Row Level Security (RLS) for all sensitive tables.
+
+Never expose Supabase service-role keys or third-party secret keys in the mobile application.
+
+## Additional services
+
+Prepare integration architecture for:
+
+- Identity verification: Veriff, Sumsub, or equivalent.
+- Video calls: LiveKit or equivalent.
+- Push notifications: Expo Notifications.
+- Maps and geolocation: an appropriate mapping provider.
+- Image moderation: external moderation provider.
+- Fraud detection: custom Trust Engine.
+- Analytics: privacy-conscious analytics.
+
+Use environment variables and document all external dependencies.
+
+Do not invent API credentials or pretend that integrations are operational without valid credentials.
+
+When a third-party service is unavailable, create a proper integration interface and a clearly labeled development mode.
+
+---
+
+# 4. APP STRUCTURE AND NAVIGATION
+
+Create five primary navigation sections:
+
+1. Discover
+2. Connections
+3. Messages
+4. Profile
+5. Safety
+
+Use a modern bottom navigation bar.
+
+The main navigation must remain simple and consistent.
+
+## 4.1 Discover
+
+This is the main discovery experience.
+
+Users must be able to:
+- See recommended profiles.
+- Explore verified users.
+- View complete public profiles.
+- Like or express interest.
+- Pass on a profile.
+- Save preferences.
+- Filter by distance.
+- Filter by age range.
+- Filter by relationship intention.
+- Filter by shared interests.
+- Explore recommendations and free browsing.
+
+Do not implement endless aggressive swiping.
+
+Use a combination of:
+- Curated recommendations.
+- A separate browse experience.
+
+Recommendation cards must show:
+- Profile photograph.
+- First name or chosen display name.
+- Age, if shared.
+- Approximate distance, if enabled.
+- Verification badges.
+- Short personal introduction.
+- Interests.
+- Relationship intention, if disclosed.
+
+Provide a clear explanation of why a profile is recommended.
+
+Example:
+
+"Why you may connect:
+- Similar relationship intentions.
+- Shared interests.
+- Compatible lifestyles.
+- Preferred distance."
+
+Never claim psychological or emotional compatibility without sufficient data.
+
+## 4.2 Connections
+
+Create a dedicated screen showing mutual connections.
+
+A connection happens when two users independently express interest.
+
+When mutual interest occurs:
+- Create a match.
+- Notify both users.
+- Allow them to start messaging.
+- Provide access to the other person's public profile.
+
+Do not require payment for any of these features.
+
+Users must be able to unmatch at any time.
+
+## 4.3 Messages
+
+Implement a real-time messaging system.
+
+Features:
+- Text messages.
+- Message timestamps.
+- Read status, subject to privacy settings.
+- Optional voice messages.
+- Image sharing with moderation and privacy controls.
+- Block user.
+- Report conversation.
+- Unmatch.
+- Delete conversation from personal inbox.
+
+Create secure conversation access.
+
+Only matched users can access their conversation.
+
+A user must not be able to access another user's private messages by changing an ID or API request.
+
+Do not claim end-to-end encryption unless it has actually been implemented and independently tested.
+
+Design the architecture so that stronger encryption can be added later.
+
+## 4.4 Profile
+
+Each user must have a personal profile.
+
+Profile fields:
+
+- Display name.
+- Date of birth.
+- Age derived from date of birth.
+- Gender identity, optional and configurable.
+- Interested in.
+- Location, with user-controlled visibility.
+- Biography.
+- Profile photographs.
+- Short video introduction.
+- Optional voice introduction.
+- Interests and hobbies.
+- Occupation, optional.
+- Languages.
+- Relationship intention.
+- Lifestyle preferences.
+- Personal questions and answers.
+
+Allow users to:
+- Edit profile.
+- Reorder photographs.
+- Remove photographs.
+- Manage privacy.
+- Preview their public profile.
+- Control visibility.
+- Pause their account.
+- Delete their account.
+
+Never expose:
+- Legal documents.
+- Legal name unless explicitly selected.
+- Email.
+- Phone number.
+- Exact home address.
+- Internal verification data.
+- Private location coordinates.
+
+Do not require sensitive personal information that is not necessary for the service.
+
+---
+
+# 5. TRUST IDENTITY SYSTEM
+
+This is the most important product differentiator.
+
+Develop a transparent verification architecture called:
+
+TRUST IDENTITY.
+
+The system must distinguish between different verification types.
+
+Do not create a single generic "verified" badge that suggests all checks have been completed.
+
+## 5.1 Real Person Verification
+
+Basic verification must be mandatory before a user can interact with other users.
+
+Process:
+1. User grants camera permission.
+2. User completes a live selfie process.
+3. An external verification provider performs liveness checks.
+4. The provider returns a result.
+5. The backend validates the provider response.
+6. The user's verification status is updated.
+
+Possible statuses:
+- NOT_STARTED.
+- PENDING.
+- VERIFIED.
+- FAILED.
+- EXPIRED.
+- MANUAL_REVIEW.
+
+Users with pending or failed verification must not be allowed to like, match, or message other users.
+
+They may browse a limited onboarding preview.
+
+Do not simulate successful liveness verification.
+
+If the verification provider is not configured, show:
+
+"Verification service is currently unavailable. Please try again later."
+
+Never show a real verification badge without a confirmed provider result.
+
+## 5.2 Identity Verification
+
+Provide an additional free but optional documentary identity verification.
+
+Process:
+- User chooses to verify identity.
+- External provider handles document capture.
+- Provider verifies document authenticity.
+- Provider performs the necessary identity checks.
+- Backend receives a verified webhook.
+- User receives the Identity Verified badge.
+
+The platform should store only the minimum necessary verification result and provider reference.
+
+Do not store copies of identity documents unless legally necessary and specifically justified.
+
+Legal identity must never be publicly displayed by default.
+
+## 5.3 Photo Verification
+
+Implement an architecture for photo verification.
+
+The objective is to confirm that profile photographs correspond to the person who completed the live verification.
+
+Provide:
+- Photo upload.
+- Moderation.
+- Verification request.
+- Provider or validated matching process.
+- Timestamp.
+- Verification result.
+
+Do not label photos as verified when the system has not completed the relevant check.
+
+## 5.4 Video Verification
+
+Allow users to create a short video introduction.
+
+Optional:
+- 10–15 second video.
+- Natural presentation.
+- Suggested questions.
+- User-controlled visibility.
+
+Distinguish between:
+- Video uploaded.
+- Video reviewed.
+- Video identity matched.
+
+A video upload alone does not mean identity is verified.
+
+## 5.5 Freshness Check
+
+Develop a future-ready feature to encourage up-to-date profile photographs.
+
+Allow periodic voluntary verification.
+
+Show the last successful photograph verification date.
+
+Example:
+
+"Photos checked 12 days ago."
+
+Do not penalize users for not opening the application frequently.
+
+Do not force continuous facial recognition.
+
+## 5.6 Trust Profile
+
+Create a clear verification section on each profile.
+
+Example:
+
+REAL PERSON ✓
+
+IDENTITY VERIFIED ✓
+
+PHOTO VERIFIED ✓
+
+VIDEO INTRODUCTION ✓
+
+Each badge must have:
+- Clear meaning.
+- Verification date when appropriate.
+- Explanation of what was checked.
+
+Use distinct statuses and do not imply that identity verification guarantees good intentions or personal safety.
+
+---
+
+# 6. TRUST ENGINE — FRAUD PREVENTION
+
+Develop a modular Trust Engine.
+
+Its purpose is to detect suspicious behavior and protect users.
+
+Create a backend service that evaluates risk signals.
+
+Potential signals:
+
+- Repeated account creation.
+- Repeated use of the same profile photographs.
+- Unusual messaging frequency.
+- Automated messaging patterns.
+- Suspicious external links.
+- Repeated reports.
+- Attempts to request money.
+- Suspicious account behavior.
+- Known fraudulent image patterns.
+- Abnormal login activity.
+
+Implement a risk classification:
+
+- LOW.
+- MEDIUM.
+- HIGH.
+- CRITICAL.
+
+The system must not automatically punish users based only on an opaque AI score.
+
+Use graduated responses:
+
+LOW:
+- Normal access.
+
+MEDIUM:
+- Additional security checks.
+
+HIGH:
+- Additional verification.
+- Temporary messaging restrictions when justified.
+- Human moderation review.
+
+CRITICAL:
+- Immediate safety intervention.
+- Temporary account restriction where justified.
+- Priority human review.
+
+Create an internal explanation of the signals contributing to a risk decision.
+
+Do not reveal sensitive fraud-detection rules to ordinary users.
+
+## Anti-scam protection
+
+Detect suspicious messages containing:
+- Requests for money.
+- Cryptocurrency investment solicitations.
+- Gift card requests.
+- Suspicious external payment links.
+- Attempts to move users to unsafe communication channels.
+
+Display warnings where appropriate.
+
+Example:
+
+"Be careful. Never send money to someone you have only met online."
+
+Allow users to report suspicious conversations.
+
+## Duplicate accounts
+
+Develop safeguards to identify:
+- Reused photographs.
+- Repeated phone or email registrations.
+- Suspicious device patterns.
+- Repeatedly banned users attempting to return.
+
+Respect privacy, applicable law, and proportionality.
+
+Do not use device fingerprinting as a substitute for transparent and lawful security controls.
+
+---
+
+# 7. SAFETY CENTER
+
+Create a dedicated Safety Center.
+
+This must be accessible from:
+- Main navigation.
+- User profile.
+- Conversation screen.
+- Match screen.
+
+Features:
+
+1. Block user.
+2. Report user.
+3. Report profile.
+4. Report messages.
+5. Report inappropriate photographs.
+6. Report impersonation.
+7. Report scams.
+8. Report harassment.
+9. Unmatch.
+10. Manage privacy.
+11. Delete account.
+12. Safety education.
+
+## Reporting flow
+
+When a user reports another user:
+
+- Select report category.
+- Add optional description.
+- Attach relevant evidence when appropriate.
+- Submit report.
+- Create moderation case.
+- Assign priority.
+- Allow authorized moderators to review.
+- Record the decision.
+- Preserve appropriate audit records.
+
+Report categories:
+- Fake profile.
+- Impersonation.
+- Scam or financial fraud.
+- Harassment.
+- Inappropriate content.
+- Threats.
+- Underage user.
+- Spam.
+- Other.
+
+Create clear and accessible confirmation messages.
+
+Do not disclose reporter identity to the reported user.
+
+## Real-world meeting safety
+
+Provide optional tools:
+
+- Share date details with a trusted contact.
+- Share venue and meeting time.
+- Optional check-in reminder.
+- Easy access to emergency services information.
+- Quick access to block and report.
+
+Do not present the app as an emergency response service.
+
+---
+
+# 8. MATCHING AND RECOMMENDATION ENGINE
+
+Create a modular matching engine.
+
+Its goal is to identify users who have compatible preferences and intentions.
+
+Matching factors:
+- Age preferences.
+- Distance preferences.
+- Relationship intention.
+- Interests.
+- Languages.
+- Lifestyle preferences.
+- Shared activities.
+- User-selected compatibility preferences.
+
+Do not infer protected characteristics or use sensitive attributes without a clear lawful basis and explicit user control.
+
+The recommendation engine must:
+- Respect user preferences.
+- Avoid recommending blocked users.
+- Avoid recommending users who have already passed.
+- Respect location visibility.
+- Prioritize active and authentic profiles.
+- Provide transparent explanations.
+
+Build a hybrid discovery model:
+
+A. Recommended:
+Curated profiles based on compatibility.
+
+B. Explore:
+Free exploration of verified profiles within the user's selected preferences.
+
+Users must not need to pay to access either experience.
+
+Create configurable recommendation limits and ranking weights.
+
+Do not artificially limit interactions to create subscription pressure.
+
+---
+
+# 9. USER ONBOARDING
+
+Create a smooth onboarding experience.
+
+Target: make the initial process understandable and simple.
+
+Steps:
+
+STEP 1 — Welcome
+- Brand introduction.
+- Value proposition.
+- Create account.
+
+STEP 2 — Authentication
+- Email.
+- Phone verification.
+- Supported social login providers.
+
+STEP 3 — Age and eligibility
+- Confirm user is 18 or older.
+- Apply appropriate age verification controls.
+- Reject underage users.
+
+STEP 4 — Basic profile
+- Display name.
+- Date of birth.
+- Gender and preferences.
+- Location permissions.
+
+STEP 5 — Relationship intentions
+- Relationship.
+- Casual dating.
+- Friendship.
+- Companionship.
+- Open to exploring.
+
+Allow multiple choices where appropriate.
+
+STEP 6 — Interests
+- Select hobbies.
+- Lifestyle.
+- Activities.
+- Languages.
+
+STEP 7 — Photographs
+- Upload profile photos.
+- Select main photo.
+- Explain photo authenticity requirements.
+
+STEP 8 — Real Person Verification
+- Complete live verification.
+- Receive status.
+
+STEP 9 — Optional Identity Verification
+- Explain benefits.
+- Allow the user to skip.
+
+STEP 10 — Ready
+- Show onboarding completion.
+- Enter Discover.
+
+Save onboarding progress.
+
+Users must be able to return to incomplete steps.
+
+---
+
+# 10. NOTIFICATIONS
+
+Implement push notifications for:
+
+- New mutual Match.
+- New message.
+- Incoming video call.
+- Verification completed.
+- Verification action required.
+- Important safety alerts.
+- Report resolution when appropriate.
+
+Users must control:
+- Notification categories.
+- Message previews.
+- Quiet hours.
+- Email notifications.
+
+Do not send excessive engagement notifications.
+
+Never use manipulative notifications designed to generate anxiety or artificial urgency.
+
+---
+
+# 11. LOCATION AND DISCOVERY
+
+Location must be privacy-first.
+
+Features:
+- Optional location permission.
+- User-selected discovery radius.
+- Approximate distance.
+- City-level location.
+- Manual location selection where appropriate.
+
+Never show exact GPS coordinates or home addresses.
+
+Avoid storing precise location history unnecessarily.
+
+Users must be able to disable location access.
+
+The application must not reveal exact distance if doing so could expose a person's location.
+
+---
+
+# 12. MONETIZATION STRATEGY
+
+The core platform must remain free.
+
+Do not implement subscriptions or paid access to essential dating features.
+
+Future revenue sources:
+
+1. Sponsored real-world events.
+2. Dating experiences.
+3. Restaurant partnerships.
+4. Activity partnerships.
+5. Ticket commissions.
+6. Brand sponsorships.
+
+Create a configurable architecture for future monetization.
+
+Create an events module prepared for:
+- Events.
+- Locations.
+- Dates.
+- Capacity.
+- Reservations.
+- Tickets.
+- Payment integration.
+- Cancellation policies.
+
+However, do not make paid events a requirement for using the dating application.
+
+No intrusive advertising inside private conversations.
+
+Do not sell personal data or verification information.
+
+---
+
+# 13. DATABASE ARCHITECTURE
+
+Design a normalized PostgreSQL schema.
+
+Include at least the following entities:
+
+users
+profiles
+profile_photos
+profile_videos
+profile_interests
+interests
+user_preferences
+relationship_intentions
+verification_sessions
+verification_results
+photo_verifications
+matches
+likes
+passes
+conversations
+conversation_members
+messages
+message_attachments
+blocks
+reports
+moderation_cases
+moderation_actions
+trust_signals
+trust_risk_assessments
+notification_preferences
+notifications
+user_devices
+user_privacy_settings
+events
+event_bookings
+admin_users
+audit_logs
+
+Include:
+- UUID primary keys.
+- Created and updated timestamps.
+- Foreign keys.
+- Indexes.
+- Appropriate constraints.
+- Soft deletion where legally appropriate.
+- Data retention policies.
+
+Implement RLS for every table containing user data.
+
+Create separate access policies for:
+- Public profile information.
+- Private user information.
+- Conversations.
+- Messages.
+- Verification records.
+- Reports.
+- Moderation cases.
+- Administrative functions.
+
+Never trust the client application to enforce security.
+
+All sensitive operations must be validated on the server.
+
+---
+
+# 14. ADMINISTRATION DASHBOARD
+
+Create a separate web-based administrative panel.
+
+The panel must be restricted to authorized personnel.
+
+Roles:
+- SUPER_ADMIN.
+- ADMIN.
+- MODERATOR.
+- SUPPORT.
+
+Dashboard sections:
+
+A. Overview
+- Total registered users.
+- Active users.
+- Verified users.
+- Pending verifications.
+- New registrations.
+- Reports received.
+- Open moderation cases.
+
+B. Users
+- Search users.
+- View public profile.
+- View verification status.
+- View account status.
+- Suspend or reactivate accounts with appropriate authorization.
+
+C. Moderation
+- Open reports.
+- Review evidence.
+- Assign cases.
+- Resolve reports.
+- Record moderation actions.
+
+D. Trust Engine
+- Risk alerts.
+- Suspicious patterns.
+- Verification failures.
+- Duplicate-account alerts.
+
+E. Analytics
+- Registration conversion.
+- Verification conversion.
+- Match rate.
+- Conversation rate.
+- Retention.
+- Safety metrics.
+
+F. Configuration
+- Discovery settings.
+- Age and distance defaults.
+- Trust Engine thresholds.
+- Verification provider configuration.
+- Feature flags.
+
+Administrative actions must be audited.
+
+Moderators must not have unrestricted access to private conversations.
+
+Access to message evidence must be restricted to authorized, documented moderation workflows.
+
+---
+
+# 15. SECURITY AND GDPR
+
+The application must be designed for European GDPR compliance and future international expansion.
+
+Implement:
+
+- Privacy by design.
+- Data minimization.
+- Consent management.
+- Terms of Service.
+- Privacy Policy.
+- Account deletion.
+- Data export request workflow.
+- Data retention policies.
+- Encryption in transit.
+- Secure storage.
+- Server-side authorization.
+- Rate limiting.
+- Input validation.
+- Audit logs.
+- Secure webhooks.
+- Protection against common OWASP vulnerabilities.
+
+Biometric data requires particular care.
+
+Use external verification providers wherever possible.
+
+Do not store raw biometric templates or identity documents unnecessarily.
+
+Obtain appropriate legal and privacy reviews before production.
+
+Implement a privacy impact assessment workflow where required.
+
+Do not use sensitive personal data for advertising or unrelated AI training.
+
+---
+
+# 16. PERFORMANCE AND QUALITY
+
+The application must be designed for production-quality performance.
+
+Requirements:
+- Fast initial loading.
+- Optimized images.
+- Pagination.
+- Lazy loading.
+- Efficient queries.
+- Offline-friendly handling where appropriate.
+- Proper loading states.
+- Empty states.
+- Error handling.
+- Retry mechanisms.
+- Network interruption handling.
+- Accessibility.
+- Localization architecture.
+
+Initial languages:
+- English.
+- Spanish.
+
+Prepare translation architecture for future languages.
+
+Use consistent date, time, and measurement localization.
+
+---
+
+# 17. ANALYTICS AND SUCCESS METRICS
+
+Create an analytics architecture focused on product quality rather than addictive engagement.
+
+Track:
+
+- Registration completion.
+- Verification completion.
+- Verified profile percentage.
+- Profile completion.
+- Discovery activity.
+- Mutual Matches.
+- Conversations started.
+- Meaningful conversations.
+- User-reported successful dates, voluntarily submitted.
+- Safety reports.
+- Moderation response times.
+- User satisfaction.
+- Account deletion reasons.
+
+Create an internal KPI dashboard.
+
+Primary KPI:
+
+REAL CONNECTION RATE.
+
+Definition:
+Percentage of mutual Matches that progress to meaningful conversations and voluntarily confirmed real-world meetings.
+
+Do not claim that a date occurred unless a user explicitly confirms it.
+
+Avoid optimizing for screen time, infinite swiping, or excessive notifications.
+
+---
+
+# 18. DEVELOPMENT PHASES
+
+Build the application incrementally.
+
+Do not attempt to implement everything in a single unstructured operation.
+
+PHASE 1 — FOUNDATION
+- Project setup.
+- Design system.
+- Navigation.
+- Supabase connection.
+- Authentication.
+- Database schema.
+- RLS.
+- Onboarding.
+
+PHASE 2 — CORE DATING EXPERIENCE
+- Profile creation.
+- Photo uploads.
+- Preferences.
+- Discovery.
+- Recommendations.
+- Likes.
+- Mutual Matches.
+
+PHASE 3 — COMMUNICATION
+- Real-time messaging.
+- Conversations.
+- Notifications.
+- Blocking.
+- Unmatching.
+
+PHASE 4 — TRUST IDENTITY
+- Verification provider integration.
+- Verification status.
+- Badges.
+- Webhooks.
+- Photo verification architecture.
+
+PHASE 5 — SAFETY
+- Reporting.
+- Moderation.
+- Trust Engine.
+- Anti-scam warnings.
+- Safety Center.
+
+PHASE 6 — ADMIN
+- Administrative dashboard.
+- Roles.
+- Moderation workflows.
+- Audit logs.
+- Analytics.
+
+PHASE 7 — ADVANCED FEATURES
+- Video calls.
+- Voice introductions.
+- Video introductions.
+- Freshness Check.
+- Events architecture.
+
+Prioritize working, tested features over unfinished complexity.
+
+---
+
+# 19. TESTING REQUIREMENTS
+
+Create automated tests.
+
+Unit tests:
+- Authentication.
+- Profile validation.
+- Matching logic.
+- Verification state transitions.
+- Privacy permissions.
+- Trust Engine rules.
+
+Integration tests:
+- User registration.
+- Onboarding.
+- Photo upload.
+- Verification webhook.
+- Like and mutual Match.
+- Messaging.
+- Blocking.
+- Reporting.
+- Account deletion.
+
+Security tests:
+- RLS isolation.
+- Unauthorized message access.
+- Unauthorized profile access.
+- Administrative role enforcement.
+- Webhook signature validation.
+- Rate limiting.
+- Sensitive data exposure.
+
+Mobile tests:
+- Android navigation.
+- iOS navigation.
+- Keyboard behavior.
+- Camera permissions.
+- Image uploads.
+- Push notifications.
+- Network interruptions.
+
+Do not mark a feature as complete simply because its interface exists.
+
+---
+
+# 20. ACCEPTANCE CRITERIA
+
+The MVP is not complete until:
+
+1. A user can register.
+2. A user can complete onboarding.
+3. A user can create and edit a profile.
+4. A user can upload photographs.
+5. A user can complete real basic verification through an integrated provider.
+6. A user cannot interact before completing mandatory verification.
+7. A user can discover other eligible users.
+8. A user can express interest.
+9. Two users can create a mutual Match.
+10. Matched users can communicate.
+11. Users can block each other.
+12. Users can submit reports.
+13. Administrators can review reports.
+14. Private data is protected by RLS.
+15. Users can manage privacy settings.
+16. Users can request account deletion.
+17. Android and iOS builds can be produced.
+18. The application does not falsely claim that unintegrated services are operational.
+
+If a third-party integration cannot be completed without credentials, provide:
+- A documented integration interface.
+- Required environment variables.
+- Setup instructions.
+- A test adapter clearly labeled DEVELOPMENT ONLY.
+
+Never use mock data in production.
+
+---
+
+# 21. REPLIT AGENT EXECUTION INSTRUCTIONS
+
+Before writing code:
+
+1. Analyze this complete specification.
+2. Propose a clear project architecture.
+3. Identify dependencies and integrations.
+4. Identify features that require external credentials.
+5. Define the database schema.
+6. Define the security model.
+7. Present an implementation roadmap.
+
+Then begin development.
+
+Do not stop after creating a plan.
+
+Build the application phase by phase.
+
+At the end of every phase:
+- Run the application.
+- Run relevant tests.
+- Fix errors.
+- Document completed functionality.
+- Document incomplete integrations.
+- Confirm database migrations.
+- Check mobile compatibility.
+
+Maintain a clear README with:
+- Project structure.
+- Installation.
+- Environment variables.
+- Supabase setup.
+- Database migrations.
+- External integrations.
+- Development commands.
+- Testing.
+- Android build instructions.
+- iOS build instructions.
+- Deployment instructions.
+
+Use EAS Build for Android and iOS build workflows.
+
+Provide a clear path to generating:
+- Android APK for internal testing.
+- Android AAB for Google Play.
+- iOS build for TestFlight and App Store submission.
+
+Do not claim App Store or Google Play publication has happened unless it has actually been completed.
+
+## FINAL PRODUCT REQUIREMENT
+
+The final product must feel like a genuinely new generation of dating applications.
+
+Do not copy Tinder's visual design or make an ordinary swipe-based clone.
+
+The experience must be:
+- Extremely easy to use.
+- Visually premium.
+- Human.
+- Safe.
+- Private.
+- Free in its essential features.
+- Based on authentic people and transparent verification.
+
+The central product philosophy must always remain:
+
+"Trust is not a premium feature. It's the foundation."
+
+Build a real product, not just a demonstration.
