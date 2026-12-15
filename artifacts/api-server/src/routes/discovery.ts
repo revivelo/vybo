@@ -36,12 +36,62 @@ import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
+const VALID_MODES = [
+  "friendship",
+  "dating",
+  "plans",
+  "companionship",
+  "relationship",
+  "open",
+] as const;
+type DiscoverMode = (typeof VALID_MODES)[number];
+
 interface PreferencesWithDistance {
   ageMin?: number | null;
   ageMax?: number | null;
   relationshipIntentions?: string[] | null;
   maxDistanceKm?: number | null;
   strictDistance?: boolean | null;
+}
+
+function parseDiscoverMode(raw: unknown): DiscoverMode | "all" {
+  const value = String(raw ?? "all").trim().toLowerCase();
+  if (!value || value === "all" || value === "todo") return "all";
+  if (value === "amigos" || value === "friends") return "friendship";
+  if (value === "citas" || value === "date") return "dating";
+  if (value === "compania" || value === "compañia") return "companionship";
+  return (VALID_MODES as readonly string[]).includes(value)
+    ? (value as DiscoverMode)
+    : "all";
+}
+
+function matchesModeFilter(
+  candidateIntentions: string[],
+  selectedMode: DiscoverMode | "all",
+): boolean {
+  if (selectedMode === "all") return true;
+  if (selectedMode === "plans") {
+    return (
+      candidateIntentions.includes("plans") ||
+      candidateIntentions.includes("companionship") ||
+      candidateIntentions.includes("friendship") ||
+      candidateIntentions.includes("open")
+    );
+  }
+  if (selectedMode === "friendship") {
+    return (
+      candidateIntentions.includes("friendship") ||
+      candidateIntentions.includes("companionship") ||
+      candidateIntentions.includes("open")
+    );
+  }
+  if (selectedMode === "dating") {
+    return (
+      candidateIntentions.includes("dating") ||
+      candidateIntentions.includes("relationship")
+    );
+  }
+  return candidateIntentions.includes(selectedMode);
 }
 
 function normalizeCity(city?: string | null): string {
@@ -97,12 +147,18 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
+  const activeMode = parseDiscoverMode(req.query.mode);
+
   const [viewer] = await db
     .select()
     .from(usersTable)
     .where(eq(usersTable.id, req.auth!.userId))
     .limit(1);
-  if (!viewer || !canUseDatingFeatures(viewer) || viewer.visibility !== "ACTIVE") {
+  if (
+    !viewer ||
+    !canUseDatingFeatures(viewer) ||
+    viewer.visibility !== "ACTIVE"
+  ) {
     res.status(403).json({ error: "Complete verification before discovery." });
     return;
   }
@@ -117,7 +173,10 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
   const [likedRows, passedRows, blockRows, matchRows, candidates] =
     await Promise.all([
       db
-        .select({ profileId: likesTable.targetId })
+        .select({
+          profileId: likesTable.targetId,
+          intentMode: likesTable.intentMode,
+        })
         .from(likesTable)
         .where(eq(likesTable.actorId, viewer.id)),
       db
@@ -140,6 +199,7 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
         .select({
           userA: matchesTable.userA,
           userB: matchesTable.userB,
+          intentMode: matchesTable.intentMode,
           status: matchesTable.status,
         })
         .from(matchesTable)
@@ -164,7 +224,9 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
         .limit(150),
     ]);
 
-  const likedIds = new Set(likedRows.map((row) => row.profileId));
+  const likedPairs = new Set(
+    likedRows.map((row) => `${row.profileId}:${row.intentMode ?? "friendship"}`),
+  );
   const passedIds = new Set(passedRows.map((row) => row.profileId));
   const blockedIds = new Set(
     blockRows.map((row) =>
@@ -172,12 +234,14 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
     ),
   );
 
-  const activeMatchIds = new Set<string>();
+  const activeMatchPairs = new Set<string>();
+  const activeMatchAnyModeIds = new Set<string>();
   const endedMatchIds = new Set<string>();
   for (const m of matchRows) {
     const otherId = m.userA === viewer.id ? m.userB : m.userA;
     if (m.status === "ACTIVE") {
-      activeMatchIds.add(otherId);
+      activeMatchAnyModeIds.add(otherId);
+      activeMatchPairs.add(`${otherId}:${m.intentMode ?? "friendship"}`);
     } else {
       endedMatchIds.add(otherId);
     }
@@ -219,9 +283,22 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
   const filteredCandidates = candidates
     .filter((candidate) => {
       if (blockedIds.has(candidate.id)) return false;
-      if (activeMatchIds.has(candidate.id)) return false;
       if (passedIds.has(candidate.id)) return false;
-      if (likedIds.has(candidate.id)) return false;
+
+      if (activeMode === "all") {
+        if (activeMatchAnyModeIds.has(candidate.id)) return false;
+      } else {
+        if (
+          likedPairs.has(`${candidate.id}:${activeMode}`) ||
+          activeMatchPairs.has(`${candidate.id}:${activeMode}`)
+        ) {
+          return false;
+        }
+      }
+
+      if (!matchesModeFilter(candidate.relationshipIntentions, activeMode)) {
+        return false;
+      }
 
       const distanceKm = getDistanceKm(candidate);
       const cityProx = proximityScore(viewerCity, candidate.city);
@@ -243,6 +320,7 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
       const age = ageFromBirthDate(candidate.dateOfBirth);
       if (age < minAge || age > maxAge) return false;
       if (
+        activeMode === "all" &&
         intentionPreferences.length > 0 &&
         !candidate.relationshipIntentions.some((intention) =>
           intentionPreferences.includes(intention),
@@ -252,7 +330,7 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
       }
       return true;
     })
-    .sort((a, b) => {
+   .sort((a, b) => {
       const distA = getDistanceKm(a);
       const distB = getDistanceKm(b);
 
@@ -331,6 +409,12 @@ router.post(
       return;
     }
 
+    const rawIntentMode = (req.body as Record<string, unknown> | undefined)
+      ?.intentMode;
+    const parsedMode = parseDiscoverMode(rawIntentMode);
+    const effectiveMode: DiscoverMode =
+      parsedMode === "all" ? "friendship" : parsedMode;
+
     const viewerId = req.auth!.userId;
     const targetId = params.data.profileId;
     if (viewerId === targetId) {
@@ -377,9 +461,14 @@ router.post(
     const matched = await db.transaction(async (tx) => {
       await tx
         .insert(likesTable)
-        .values({ actorId: viewerId, targetId })
+        .values({
+          actorId: viewerId,
+          targetId,
+          intentMode: effectiveMode,
+        })
         .onConflictDoNothing();
 
+      // Solo se hace match si la otra persona dio like en el mismo modo de conexión
       const [mutualLike] = await tx
         .select({ id: likesTable.id })
         .from(likesTable)
@@ -387,6 +476,7 @@ router.post(
           and(
             eq(likesTable.actorId, targetId),
             eq(likesTable.targetId, viewerId),
+            eq(likesTable.intentMode, effectiveMode),
           ),
         )
         .limit(1);
@@ -399,7 +489,11 @@ router.post(
         .select()
         .from(matchesTable)
         .where(
-          and(eq(matchesTable.userA, userA), eq(matchesTable.userB, userB)),
+          and(
+            eq(matchesTable.userA, userA),
+            eq(matchesTable.userB, userB),
+            eq(matchesTable.intentMode, effectiveMode),
+          ),
         )
         .limit(1);
 
@@ -416,7 +510,12 @@ router.post(
       } else {
         const [inserted] = await tx
           .insert(matchesTable)
-          .values({ userA, userB, status: "ACTIVE" })
+          .values({
+            userA,
+            userB,
+            intentMode: effectiveMode,
+            status: "ACTIVE",
+          })
           .returning();
         match = inserted;
       }

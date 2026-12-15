@@ -9,6 +9,11 @@ import {
 import { Redirect, router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  CountryCityPicker,
+  formatCityWithCountry,
+  splitCityAndCountry,
+} from '@/components/CountryCityPicker';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import {
   AppButton,
@@ -32,16 +37,29 @@ export default function OnboardingScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { user, profile, completeOnboarding } = useAuth();
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
+
+  const initialLocation = splitCityAndCountry(profile?.city);
+
   const [displayName, setDisplayName] = useState(
     profile?.displayName ?? '',
   );
   const [bio, setBio] = useState('');
+  const [country, setCountry] = useState(initialLocation.country);
+  const [city, setCity] = useState(initialLocation.city);
+  const [coords, setCoords] = useState<{
+    latitude: number | null;
+    longitude: number | null;
+  }>({
+    latitude: profile?.latitude ?? null,
+    longitude: profile?.longitude ?? null,
+  });
   const [intentions, setIntentions] = useState<
     OnboardingProfileInput['relationshipIntentions']
   >([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
   const topInset =
     Platform.OS === 'web' ? Math.max(insets.top, 67) : insets.top;
   const bottomInset =
@@ -64,8 +82,22 @@ export default function OnboardingScreen() {
   const handleContinue = async () => {
     Keyboard.dismiss();
     setError('');
-    if (!displayName.trim()) {
+
+    const safeName = String(displayName ?? '').trim();
+    const safeBio = String(bio ?? '').trim();
+    const safeCountry = String(country ?? '').trim();
+    const safeCity = String(city ?? '').trim();
+
+    if (!safeName) {
       setError(t('formRequired'));
+      return;
+    }
+    if (!safeCountry || !safeCity) {
+      setError(
+        locale === 'es'
+          ? 'Selecciona tu país y tu ciudad para continuar.'
+          : 'Select your country and city to continue.',
+      );
       return;
     }
     if (intentions.length === 0) {
@@ -76,8 +108,12 @@ export default function OnboardingScreen() {
     setSaving(true);
     try {
       await completeOnboarding({
-        displayName: displayName.trim(),
-        bio: bio.trim(),
+        displayName: safeName,
+        bio: safeBio,
+        country: safeCountry,
+        city: formatCityWithCountry(safeCity, safeCountry),
+        latitude: coords.latitude,
+        longitude: coords.longitude,
         relationshipIntentions: intentions,
       });
       router.replace('/(auth)/verification');
@@ -119,6 +155,21 @@ export default function OnboardingScreen() {
           autoCapitalize="words"
           testID="onboarding-display-name"
         />
+
+        <CountryCityPicker
+          country={country}
+          city={city}
+          onChange={(next) => {
+            setCountry(next.country);
+            setCity(next.city);
+            setCoords({
+              latitude: next.latitude ?? null,
+              longitude: next.longitude ?? null,
+            });
+          }}
+          testIDPrefix="onboarding"
+        />
+
         <Field
           label={t('bio')}
           value={bio}

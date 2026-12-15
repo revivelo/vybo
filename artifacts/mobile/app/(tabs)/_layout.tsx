@@ -12,7 +12,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
 
 function NativeTabLayout() {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
+  const plansLabel = locale === 'es' ? 'Planes' : 'Plans';
+
   return (
     <NativeTabs>
       <NativeTabs.Trigger name="index">
@@ -20,6 +22,12 @@ function NativeTabLayout() {
           sf={{ default: 'sparkles', selected: 'sparkles' }}
         />
         <NativeTabs.Trigger.Label>{t('discover')}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="plans">
+        <NativeTabs.Trigger.Icon
+          sf={{ default: 'calendar', selected: 'calendar.fill' }}
+        />
+        <NativeTabs.Trigger.Label>{plansLabel}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="connections">
         <NativeTabs.Trigger.Icon
@@ -29,13 +37,19 @@ function NativeTabLayout() {
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="messages">
         <NativeTabs.Trigger.Icon
-          sf={{ default: 'bubble.left.and.bubble.right', selected: 'bubble.left.and.bubble.right.fill' }}
+          sf={{
+            default: 'bubble.left.and.bubble.right',
+            selected: 'bubble.left.and.bubble.right.fill',
+          }}
         />
         <NativeTabs.Trigger.Label>{t('messages')}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="profile">
         <NativeTabs.Trigger.Icon
-          sf={{ default: 'person.crop.circle', selected: 'person.crop.circle.fill' }}
+          sf={{
+            default: 'person.crop.circle',
+            selected: 'person.crop.circle.fill',
+          }}
         />
         <NativeTabs.Trigger.Label>{t('profile')}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
@@ -54,7 +68,8 @@ function ClassicTabLayout() {
   const insets = useSafeAreaInsets();
   const isIOS = Platform.OS === 'ios';
   const isWeb = Platform.OS === 'web';
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
+  const plansLabel = locale === 'es' ? 'Planes' : 'Plans';
 
   return (
     <Tabs
@@ -75,7 +90,7 @@ function ClassicTabLayout() {
           isIOS ? (
             <BlurView
               intensity={100}
-            tint="dark"
+              tint="dark"
               style={StyleSheet.absoluteFill}
             />
           ) : isWeb ? (
@@ -102,6 +117,19 @@ function ClassicTabLayout() {
                 color={focused ? colors.success : colors.navigationText}
               />
             ),
+        }}
+      />
+      <Tabs.Screen
+        name="plans"
+        options={{
+          title: plansLabel,
+          tabBarIcon: ({ focused }) => (
+            <Feather
+              name="calendar"
+              size={21}
+              color={focused ? colors.success : colors.navigationText}
+            />
+          ),
         }}
       />
       <Tabs.Screen

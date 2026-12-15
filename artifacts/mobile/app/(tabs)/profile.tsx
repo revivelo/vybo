@@ -11,13 +11,16 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import {
+  CountryCityPicker,
+  formatCityWithCountry,
+  splitCityAndCountry,
+} from '@/components/CountryCityPicker';
+import {
   AppButton,
   AppScreen,
-  Field,
   Notice,
   PageTitle,
   SelectableChip,
@@ -42,7 +45,7 @@ interface PhotosApiResponse {
   error?: string;
 }
 
-const FALLBACK_DOMAIN = 'trust-dating-platform--felomanooficial.replit.app';
+const FALLBACK_DOMAIN = 'vybo-yyqy.onrender.com';
 const distancePresetsKm = [10, 25, 50, 100] as const;
 
 function resolveApiBaseUrl(): string {
@@ -72,11 +75,14 @@ export default function ProfileScreen() {
   const { locale, setLocale, t } = useLocale();
   const { mode, toggleMode } = useThemeMode();
 
+  const initialLocation = splitCityAndCountry(profile?.city);
+
   const [photos, setPhotos] = useState<UserPhotoItem[]>([]);
   const [loadingPhotos, setLoadingPhotos] = useState(false);
   const [uploading, setUploading] = useState(false);
 
-  const [city, setCity] = useState(profile?.city ?? '');
+  const [country, setCountry] = useState(initialLocation.country);
+  const [city, setCity] = useState(initialLocation.city);
   const [coords, setCoords] = useState<{
     latitude: number | null;
     longitude: number | null;
@@ -90,11 +96,12 @@ export default function ProfileScreen() {
   const [strictDistance, setStrictDistance] = useState<boolean>(
     Boolean(profile?.strictDistance),
   );
-  const [detectingLocation, setDetectingLocation] = useState(false);
   const [savingLocation, setSavingLocation] = useState(false);
 
   useEffect(() => {
-    setCity(profile?.city ?? '');
+    const parsed = splitCityAndCountry(profile?.city);
+    setCountry(parsed.country);
+    setCity(parsed.city);
     setCoords({
       latitude: profile?.latitude ?? null,
       longitude: profile?.longitude ?? null,
@@ -145,60 +152,21 @@ export default function ProfileScreen() {
     void loadPhotos();
   }, [loadPhotos]);
 
-  const handleDetectLocation = async () => {
-    Keyboard.dismiss();
-    setDetectingLocation(true);
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert(
-          locale === 'es' ? 'Permiso denegado' : 'Permission denied',
-          locale === 'es'
-            ? 'Permite el acceso a la ubicación o escribe tu ciudad manualmente.'
-            : 'Allow location access or enter your city manually.',
-        );
-        return;
-      }
-
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      const { latitude, longitude } = position.coords;
-      setCoords({ latitude, longitude });
-
-      const [place] = await Location.reverseGeocodeAsync({
-        latitude,
-        longitude,
-      });
-      const detectedCity =
-        place?.city || place?.subregion || place?.region || '';
-      if (detectedCity) {
-        setCity(detectedCity);
-      }
-    } catch {
-      Alert.alert(
-        locale === 'es' ? 'Error de ubicación' : 'Location error',
-        locale === 'es'
-          ? 'No se pudo detectar tu ubicación actual.'
-          : 'Could not detect your current location.',
-      );
-    } finally {
-      setDetectingLocation(false);
-    }
-  };
-
   const handleSaveLocationPreferences = async () => {
     Keyboard.dismiss();
     const trimmedCity = city.trim();
-    if (!trimmedCity) {
+    const trimmedCountry = country.trim();
+    if (!trimmedCountry || !trimmedCity) {
       Alert.alert(
-        locale === 'es' ? 'Ciudad requerida' : 'City required',
+        locale === 'es' ? 'País y ciudad requeridos' : 'Country and city required',
         locale === 'es'
-          ? 'Indica o detecta tu ciudad antes de guardar.'
-          : 'Enter or detect your city before saving.',
+          ? 'Selecciona o detecta tu país y ciudad antes de guardar.'
+          : 'Select or detect your country and city before saving.',
       );
       return;
     }
+
+    const formattedCity = formatCityWithCountry(trimmedCity, trimmedCountry);
 
     setSavingLocation(true);
     try {
@@ -208,7 +176,7 @@ export default function ProfileScreen() {
         headers,
         credentials: 'omit',
         body: JSON.stringify({
-          city: trimmedCity,
+          city: formattedCity,
           showCity: true,
           latitude: coords.latitude,
           longitude: coords.longitude,
@@ -232,8 +200,8 @@ export default function ProfileScreen() {
       Alert.alert(
         locale === 'es' ? 'Guardado' : 'Saved',
         locale === 'es'
-          ? 'Tu ciudad y rango de distancia se actualizaron.'
-          : 'Your city and distance range were updated.',
+          ? 'Tu país, ciudad y rango de distancia se actualizaron.'
+          : 'Your country, city, and distance range were updated.',
       );
     } catch {
       Alert.alert(
@@ -447,45 +415,22 @@ export default function ProfileScreen() {
           { backgroundColor: colors.card, borderColor: colors.border },
         ]}
       >
-        <View style={styles.locationHeader}>
-          <Text style={[styles.section, { color: colors.foreground }]}>
-            {locale === 'es' ? 'Ubicación y distancia' : 'Location & distance'}
-          </Text>
-          <Pressable
-            onPress={() => void handleDetectLocation()}
-            disabled={detectingLocation}
-            style={[
-              styles.detectBtn,
-              { backgroundColor: colors.secondary },
-            ]}
-            testID="profile-detect-city"
-          >
-            {detectingLocation ? (
-              <ActivityIndicator size="small" color={colors.primary} />
-            ) : (
-              <Feather name="map-pin" size={13} color={colors.primary} />
-            )}
-            <Text style={[styles.detectBtnText, { color: colors.primary }]}>
-              {locale === 'es' ? 'Usar ubicación' : 'Use location'}
-            </Text>
-          </Pressable>
-        </View>
+        <Text style={[styles.section, { color: colors.foreground }]}>
+          {locale === 'es' ? 'Ubicación y distancia' : 'Location & distance'}
+        </Text>
 
-        <Field
-          label={locale === 'es' ? 'Ciudad' : 'City'}
-          value={city}
-          onChangeText={(value) => {
-            setCity(value);
-            setCoords({ latitude: null, longitude: null });
+        <CountryCityPicker
+          country={country}
+          city={city}
+          onChange={(next) => {
+            setCountry(next.country);
+            setCity(next.city);
+            setCoords({
+              latitude: next.latitude ?? null,
+              longitude: next.longitude ?? null,
+            });
           }}
-          placeholder={
-            locale === 'es'
-              ? 'Ej. Málaga, Madrid, Buenos Aires'
-              : 'e.g. Malaga, Madrid, Buenos Aires'
-          }
-          maxLength={80}
-          autoCapitalize="words"
-          testID="profile-city"
+          testIDPrefix="profile"
         />
 
         <View style={styles.radiusHeader}>
@@ -726,21 +671,6 @@ const styles = StyleSheet.create({
   cityBadgeText: { fontSize: 12, fontWeight: '700' },
   hint: { fontSize: 12, marginTop: 2 },
   settings: { gap: 13, padding: 16, borderRadius: 20, borderWidth: 1 },
-  locationHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  detectBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-  },
-  detectBtnText: { fontSize: 12, fontWeight: '700' },
   radiusHeader: {
     flexDirection: 'row',
     alignItems: 'center',

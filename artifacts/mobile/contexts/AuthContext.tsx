@@ -51,7 +51,8 @@ export interface AuthSession {
 export interface OnboardingProfileInput {
   displayName: string;
   bio: string;
-  city: string;
+  country?: string | null;
+  city?: string | null;
   latitude?: number | null;
   longitude?: number | null;
   maxDistanceKm?: number;
@@ -81,7 +82,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const FALLBACK_DOMAIN = 'trust-dating-platform--felomanooficial.replit.app';
+const FALLBACK_DOMAIN = 'vybo-yyqy.onrender.com';
 
 function getApiBaseUrl(): string {
   const domain =
@@ -281,9 +282,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('Authentication required');
       }
 
+      const normalizedCity = String(input.city ?? '').trim();
+      const normalizedCountry = String(input.country ?? '').trim();
+
       const normalizedInput: OnboardingProfileInput = {
         ...input,
-        city: input.city.trim(),
+        displayName: String(input.displayName ?? '').trim(),
+        bio: String(input.bio ?? '').trim(),
+        country: normalizedCountry,
+        city: normalizedCity,
         latitude: input.latitude ?? null,
         longitude: input.longitude ?? null,
         maxDistanceKm: input.maxDistanceKm ?? 50,

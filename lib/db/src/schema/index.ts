@@ -15,6 +15,16 @@ import { z } from "zod/v4";
 
 const now = () => new Date();
 
+export const INTENT_MODES = [
+  "friendship",
+  "dating",
+  "plans",
+  "open",
+  "relationship",
+  "companionship",
+] as const;
+export type IntentMode = (typeof INTENT_MODES)[number];
+
 export const usersTable = pgTable(
   "vinculo_users",
   {
@@ -150,14 +160,18 @@ export const likesTable = pgTable(
     targetId: uuid("target_id")
       .notNull()
       .references(() => usersTable.id, { onDelete: "cascade" }),
+    intentMode: varchar("intent_mode", { length: 20 })
+      .notNull()
+      .default("friendship"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
-    uniqueIndex("vinculo_likes_actor_target_unique").on(
+    uniqueIndex("vinculo_likes_actor_target_mode_unique").on(
       table.actorId,
       table.targetId,
+      table.intentMode,
     ),
     index("vinculo_likes_target_idx").on(table.targetId),
   ],
@@ -195,6 +209,9 @@ export const matchesTable = pgTable(
     userB: uuid("user_b")
       .notNull()
       .references(() => usersTable.id, { onDelete: "cascade" }),
+    intentMode: varchar("intent_mode", { length: 20 })
+      .notNull()
+      .default("friendship"),
     status: varchar("status", { length: 12 }).notNull().default("ACTIVE"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -205,7 +222,11 @@ export const matchesTable = pgTable(
       .$onUpdate(now),
   },
   (table) => [
-    uniqueIndex("vinculo_matches_users_unique").on(table.userA, table.userB),
+    uniqueIndex("vinculo_matches_users_mode_unique").on(
+      table.userA,
+      table.userB,
+      table.intentMode,
+    ),
     index("vinculo_matches_user_a_idx").on(table.userA, table.status),
     index("vinculo_matches_user_b_idx").on(table.userB, table.status),
   ],
@@ -246,6 +267,88 @@ export const messagesTable = pgTable(
   (table) => [
     index("vinculo_messages_conversation_created_idx").on(
       table.conversationId,
+      table.createdAt,
+    ),
+  ],
+);
+
+export const plansTable = pgTable(
+  "vinculo_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    creatorId: uuid("creator_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    title: varchar("title", { length: 80 }).notNull(),
+    description: varchar("description", { length: 500 }).notNull().default(""),
+    intentMode: varchar("intent_mode", { length: 20 })
+      .notNull()
+      .default("plans"),
+    city: varchar("city", { length: 80 }).notNull(),
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
+    maxSpots: integer("max_spots").notNull().default(6),
+    status: varchar("status", { length: 16 }).notNull().default("OPEN"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(now),
+  },
+  (table) => [
+    index("vinculo_plans_city_status_idx").on(
+      table.city,
+      table.status,
+      table.createdAt,
+    ),
+    index("vinculo_plans_creator_idx").on(table.creatorId),
+  ],
+);
+
+export const planMembersTable = pgTable(
+  "vinculo_plan_members",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => plansTable.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    role: varchar("role", { length: 12 }).notNull().default("MEMBER"),
+    joinedAt: timestamp("joined_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("vinculo_plan_members_plan_user_unique").on(
+      table.planId,
+      table.userId,
+    ),
+    index("vinculo_plan_members_user_idx").on(table.userId),
+  ],
+);
+
+export const planMessagesTable = pgTable(
+  "vinculo_plan_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => plansTable.id, { onDelete: "cascade" }),
+    senderId: uuid("sender_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    body: varchar("body", { length: 4000 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("vinculo_plan_messages_plan_created_idx").on(
+      table.planId,
       table.createdAt,
     ),
   ],
@@ -321,6 +424,17 @@ export const insertMessageSchema = createInsertSchema(messagesTable).omit({
   id: true,
   createdAt: true,
 });
+export const insertPlanSchema = createInsertSchema(plansTable).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export const insertPlanMessageSchema = createInsertSchema(
+  planMessagesTable,
+).omit({
+  id: true,
+  createdAt: true,
+});
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof usersTable.$inferSelect;
@@ -331,3 +445,8 @@ export type InsertUserPhoto = z.infer<typeof insertUserPhotoSchema>;
 export type UserPhoto = typeof userPhotosTable.$inferSelect;
 export type InsertMessage = z.infer<typeof insertMessageSchema>;
 export type Message = typeof messagesTable.$inferSelect;
+export type InsertPlan = z.infer<typeof insertPlanSchema>;
+export type Plan = typeof plansTable.$inferSelect;
+export type PlanMember = typeof planMembersTable.$inferSelect;
+export type InsertPlanMessage = z.infer<typeof insertPlanMessageSchema>;
+export type PlanMessage = typeof planMessagesTable.$inferSelect;

@@ -1,8 +1,9 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -34,29 +35,48 @@ import { useColors } from '@/hooks/useColors';
 
 const DISCOVER_LIMIT = 12;
 
+type DiscoverFilterMode = 'all' | 'friendship' | 'dating' | 'plans';
+
+const MODE_OPTIONS: Array<{
+  key: DiscoverFilterMode;
+  es: string;
+  en: string;
+}> = [
+  { key: 'all', es: 'Todo', en: 'All' },
+  { key: 'friendship', es: 'Amistad', en: 'Friendship' },
+  { key: 'dating', es: 'Citas', en: 'Dating' },
+  { key: 'plans', es: 'Planes', en: 'Plans' },
+];
+
 export default function DiscoverScreen() {
   const colors = useColors();
   const { t, locale } = useLocale();
   const { configured, user } = useAuth();
   const queryClient = useQueryClient();
-  const [pendingId, setPendingId] = React.useState<string | null>(null);
-  const [refreshing, setRefreshing] = React.useState(false);
+  const [selectedMode, setSelectedMode] = useState<DiscoverFilterMode>('all');
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const discoverParams = React.useMemo(
+    () => ({
+      limit: DISCOVER_LIMIT,
+      ...(selectedMode !== 'all' ? { mode: selectedMode } : {}),
+    }),
+    [selectedMode],
+  );
 
   const discoverQueryKey = React.useMemo(
-    () => getGetDiscoverProfilesQueryKey({ limit: DISCOVER_LIMIT }),
-    [],
+    () => getGetDiscoverProfilesQueryKey(discoverParams),
+    [discoverParams],
   );
 
   const decisionMutation = useDecideOnProfile();
-  const recommendations = useGetDiscoverProfiles(
-    { limit: DISCOVER_LIMIT },
-    {
-      query: {
-        enabled: configured && Boolean(user),
-        staleTime: 15_000,
-      },
+  const recommendations = useGetDiscoverProfiles(discoverParams, {
+    query: {
+      enabled: configured && Boolean(user),
+      staleTime: 15_000,
     },
-  );
+  });
 
   const refetchRecommendations = recommendations.refetch;
 
@@ -89,9 +109,15 @@ export default function DiscoverScreen() {
   const decide = async (profileId: string, interested: boolean) => {
     setPendingId(profileId);
     try {
+      const effectiveMode = selectedMode === 'all' ? 'friendship' : selectedMode;
+      const payload = {
+        decision: interested ? ('LIKE' as const) : ('PASS' as const),
+        ...(interested ? { intentMode: effectiveMode } : {}),
+      } as Parameters<typeof decisionMutation.mutateAsync>[0]['data'];
+
       const result = await decisionMutation.mutateAsync({
         profileId,
-        data: { decision: interested ? 'LIKE' : 'PASS' },
+        data: payload,
       });
       if (interested) {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
@@ -120,6 +146,12 @@ export default function DiscoverScreen() {
   };
 
   const intentionText = (intention: string) => {
+    if (intention === 'open') {
+      return locale === 'es' ? 'Abierto a conocer' : 'Open to meet';
+    }
+    if (intention === 'plans') {
+      return locale === 'es' ? 'Compañía y planes' : 'Plans & company';
+    }
     const keys: Record<
       string,
       | 'intentionRelationship'
@@ -144,10 +176,7 @@ export default function DiscoverScreen() {
           <Text style={[styles.eyebrow, { color: colors.primary }]}>
             SEVEN / 01 · {locale.toUpperCase()}
           </Text>
-          <PageTitle
-            title={t('discover')}
-            subtitle={t('whyRecommended')}
-          />
+          <PageTitle title={t('discover')} subtitle={t('whyRecommended')} />
         </View>
         <View style={styles.headerActions}>
           {isBusyRefreshing ? (
@@ -163,13 +192,74 @@ export default function DiscoverScreen() {
         </View>
       </View>
 
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.modeBar}
+      >
+        {MODE_OPTIONS.map((option) => {
+          const active = selectedMode === option.key;
+          return (
+            <Pressable
+              key={option.key}
+              onPress={() => setSelectedMode(option.key)}
+              testID={`discover-mode-${option.key}`}
+              style={[
+                styles.modePill,
+                {
+                  backgroundColor: active ? colors.primary : colors.card,
+                  borderColor: active ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.modeText,
+                  {
+                    color: active
+                      ? colors.primaryForeground
+                      : colors.foreground,
+                  },
+                ]}
+              >
+                {locale === 'es' ? option.es : option.en}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
       {recommendations.isLoading ? (
-        <View style={[styles.loadingCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={[styles.skeletonPhoto, { backgroundColor: colors.secondary }]} />
+        <View
+          style={[
+            styles.loadingCard,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <View
+            style={[styles.skeletonPhoto, { backgroundColor: colors.secondary }]}
+          />
           <View style={styles.skeletonBody}>
-            <View style={[styles.skeletonLine, styles.skeletonTitle, { backgroundColor: colors.muted }]} />
-            <View style={[styles.skeletonLine, { width: '48%', backgroundColor: colors.muted }]} />
-            <View style={[styles.skeletonLine, styles.skeletonCopy, { backgroundColor: colors.muted }]} />
+            <View
+              style={[
+                styles.skeletonLine,
+                styles.skeletonTitle,
+                { backgroundColor: colors.muted },
+              ]}
+            />
+            <View
+              style={[
+                styles.skeletonLine,
+                { width: '48%', backgroundColor: colors.muted },
+              ]}
+            />
+            <View
+              style={[
+                styles.skeletonLine,
+                styles.skeletonCopy,
+                { backgroundColor: colors.muted },
+              ]}
+            />
           </View>
         </View>
       ) : null}
@@ -221,7 +311,12 @@ export default function DiscoverScreen() {
               accessibilityLabel={t('publicProfile')}
             />
           ) : (
-            <View style={[styles.photoFallback, { backgroundColor: colors.secondary }]}>
+            <View
+              style={[
+                styles.photoFallback,
+                { backgroundColor: colors.secondary },
+              ]}
+            >
               <Feather name="user" size={48} color={colors.primary} />
             </View>
           )}
@@ -233,7 +328,9 @@ export default function DiscoverScreen() {
                   {person.age !== null ? `, ${person.age}` : ''}
                 </Text>
                 {person.city ? (
-                  <Text style={[styles.city, { color: colors.mutedForeground }]}>
+                  <Text
+                    style={[styles.city, { color: colors.mutedForeground }]}
+                  >
                     {person.city}
                   </Text>
                 ) : null}
@@ -244,7 +341,11 @@ export default function DiscoverScreen() {
                   { backgroundColor: colors.secondary },
                 ]}
               >
-                <Feather name="check-circle" size={13} color={colors.success} />
+                <Feather
+                  name="check-circle"
+                  size={13}
+                  color={colors.success}
+                />
                 <Text style={[styles.verifiedText, { color: colors.success }]}>
                   {t('realPerson')}
                 </Text>
@@ -264,7 +365,12 @@ export default function DiscoverScreen() {
                     key={intention}
                     style={[styles.chip, { backgroundColor: colors.secondary }]}
                   >
-                    <Text style={[styles.chipText, { color: colors.secondaryForeground }]}>
+                    <Text
+                      style={[
+                        styles.chipText,
+                        { color: colors.secondaryForeground },
+                      ]}
+                    >
                       {intentionText(intention)}
                     </Text>
                   </View>
@@ -273,14 +379,18 @@ export default function DiscoverScreen() {
             ) : null}
 
             {person.interests.length > 0 ? (
-              <Text style={[styles.interests, { color: colors.mutedForeground }]}>
+              <Text
+                style={[styles.interests, { color: colors.mutedForeground }]}
+              >
                 {person.interests.slice(0, 4).join(' · ')}
               </Text>
             ) : null}
 
             <View style={[styles.reason, { borderTopColor: colors.border }]}>
               <Feather name="star" size={15} color={colors.primary} />
-              <Text style={[styles.reasonText, { color: colors.mutedForeground }]}>
+              <Text
+                style={[styles.reasonText, { color: colors.mutedForeground }]}
+              >
                 {reasonText(person.recommendationReason)}
               </Text>
             </View>
@@ -295,7 +405,10 @@ export default function DiscoverScreen() {
                 style={({ pressed }) => [
                   styles.actionButton,
                   styles.passButton,
-                  { borderColor: colors.border, backgroundColor: colors.background },
+                  {
+                    borderColor: colors.border,
+                    backgroundColor: colors.background,
+                  },
                   pressed && styles.pressed,
                 ]}
               >
@@ -317,7 +430,11 @@ export default function DiscoverScreen() {
                 {pendingId === person.id ? (
                   <ActivityIndicator color={colors.primaryForeground} />
                 ) : (
-                  <Feather name="heart" size={21} color={colors.primaryForeground} />
+                  <Feather
+                    name="heart"
+                    size={21}
+                    color={colors.primaryForeground}
+                  />
                 )}
               </Pressable>
             </View>
@@ -339,7 +456,26 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
   heading: { flex: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.7, marginBottom: 8 },
+  eyebrow: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.7,
+    marginBottom: 8,
+  },
+  modeBar: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  modePill: {
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  modeText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
   loading: { minHeight: 330, alignItems: 'center', justifyContent: 'center' },
   loadingCard: { borderWidth: 1, borderRadius: 24, overflow: 'hidden' },
   skeletonPhoto: { height: 330 },
@@ -349,13 +485,32 @@ const styles = StyleSheet.create({
   skeletonCopy: { width: '92%', marginTop: 5 },
   empty: { flex: 1, minHeight: 330, gap: 14 },
   emptyActions: { paddingHorizontal: 16 },
-  profileCard: { borderWidth: 1, borderRadius: 24, overflow: 'hidden', shadowColor: '#153D48', shadowOpacity: 0.08, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 3 },
+  profileCard: {
+    borderWidth: 1,
+    borderRadius: 24,
+    overflow: 'hidden',
+    shadowColor: '#153D48',
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 3,
+  },
   photo: { width: '100%', height: 390 },
-  photoFallback: { width: '100%', height: 330, alignItems: 'center', justifyContent: 'center' },
+  photoFallback: {
+    width: '100%',
+    height: 330,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   cardBody: { padding: 18, gap: 14 },
   nameRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   nameBlock: { flex: 1, gap: 4 },
-  name: { fontSize: 24, fontWeight: '700', letterSpacing: -0.5, fontFamily: 'Georgia' },
+  name: {
+    fontSize: 24,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    fontFamily: 'Georgia',
+  },
   city: { fontSize: 13 },
   verifiedPill: {
     flexDirection: 'row',
@@ -380,7 +535,12 @@ const styles = StyleSheet.create({
     paddingTop: 13,
   },
   reasonText: { fontSize: 12, fontWeight: '600' },
-  actions: { flexDirection: 'row', justifyContent: 'center', gap: 14, paddingTop: 2 },
+  actions: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 14,
+    paddingTop: 2,
+  },
   actionButton: {
     width: 58,
     height: 58,
@@ -392,5 +552,10 @@ const styles = StyleSheet.create({
   passButton: {},
   likeButton: { borderColor: 'transparent' },
   pressed: { opacity: 0.75, transform: [{ scale: 0.96 }] },
-  footer: { fontSize: 12, lineHeight: 18, textAlign: 'center', paddingHorizontal: 12 },
+  footer: {
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: 'center',
+    paddingHorizontal: 12,
+  },
 });
