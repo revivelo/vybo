@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system';
 import { Feather } from '@expo/vector-icons';
 import { getStoredAccessToken } from '@/lib/token-storage';
 import {
@@ -336,11 +337,28 @@ export default function PlansScreen() {
 
     if (result.canceled || !result.assets?.[0]) return;
     const asset = result.assets[0];
+    const rawMime = (asset.mimeType || 'image/jpeg').toLowerCase();
+    const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+
     if (asset.base64) {
-      const mime = asset.mimeType || 'image/jpeg';
       setImageUri(`data:${mime};base64,${asset.base64}`);
-    } else if (asset.uri) {
-      setImageUri(asset.uri);
+      return;
+    }
+
+    if (asset.uri) {
+      try {
+        const base64Data = await FileSystem.readAsStringAsync(asset.uri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        setImageUri(`data:${mime};base64,${base64Data}`);
+      } catch {
+        Alert.alert(
+          t('unavailableTitle'),
+          locale === 'es'
+            ? 'No se pudo procesar la imagen seleccionada.'
+            : 'Could not process the selected image.',
+        );
+      }
     }
   };
 
@@ -504,8 +522,7 @@ export default function PlansScreen() {
     return locale === 'es' ? 'Planes' : 'Plans';
   };
 
-  const getPlanImage = (plan: PlanItem) =>
-    plan.imageUrl || plan.photoUrl || plan.host?.photoUrl || null;
+  const getPlanImage = (plan: PlanItem) => plan.imageUrl || plan.photoUrl || null;
 
   const getPlanAvatars = (plan: PlanItem): string[] => {
     const list: string[] = [];
