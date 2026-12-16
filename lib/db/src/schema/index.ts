@@ -286,6 +286,7 @@ export const plansTable = pgTable(
       .default("plans"),
     city: varchar("city", { length: 80 }).notNull(),
     scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
+    imageUrl: text("image_url"),
     maxSpots: integer("max_spots").notNull().default(6),
     status: varchar("status", { length: 16 }).notNull().default("OPEN"),
     createdAt: timestamp("created_at", { withTimezone: true })

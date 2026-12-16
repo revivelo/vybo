@@ -18,6 +18,7 @@ import {
   usersTable,
 } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
+import { uploadPlanImageIfNeeded } from "../lib/storage";
 
 const router: IRouter = Router();
 
@@ -30,6 +31,8 @@ const ALLOWED_PLAN_MODES = [
 ] as const;
 type PlanMode = (typeof ALLOWED_PLAN_MODES)[number];
 
+type PlanScopeTab = "nearby" | "mine" | "joined";
+
 function normalizePlanMode(raw: unknown): PlanMode {
   const val = String(raw ?? "plans").trim().toLowerCase();
   if (val === "amigos" || val === "friends") return "friendship";
@@ -39,6 +42,17 @@ function normalizePlanMode(raw: unknown): PlanMode {
   return (ALLOWED_PLAN_MODES as readonly string[]).includes(val)
     ? (val as PlanMode)
     : "plans";
+}
+
+function normalizePlanTab(raw: unknown): PlanScopeTab {
+  const val = String(raw ?? "nearby").trim().toLowerCase();
+  if (val === "mine" || val === "mis" || val === "my" || val === "my_plans") {
+    return "mine";
+  }
+  if (val === "joined" || val === "participando" || val === "participating") {
+    return "joined";
+  }
+  return "nearby";
 }
 
 function normalizeCityText(raw?: string | null): string {
@@ -83,10 +97,13 @@ async function isPlanMember(planId: string, userId: string): Promise<boolean> {
   return Boolean(row);
 }
 
-// Listar planes de la zona / filtrados por ciudad y etiqueta
+// Listar planes por pestaña (nearby | mine | joined), ciudad y etiqueta
 router.get("/plans", requireAuth, async (req, res): Promise<void> => {
   const viewerId = req.auth!.userId;
-  const cityFilter = normalizeCityText(req.query.city);
+  const cityParam =
+    typeof req.query.city === "string" ? req.query.city : undefined;
+  const cityFilter = normalizeCityText(cityParam);
+  const tabFilter = normalizePlanTab(req.query.tab ?? req.query.scope);
   const rawModeFilter = String(req.query.mode ?? "all").trim().toLowerCase();
   const modeFilter =
     !rawModeFilter || rawModeFilter === "all" || rawModeFilter === "todo"
@@ -102,38 +119,68 @@ router.get("/plans", requireAuth, async (req, res): Promise<void> => {
     .orderBy(desc(plansTable.createdAt))
     .limit(100);
 
-  const visiblePlans = allOpenPlans.filter((plan) => {
+  const candidatePlans = allOpenPlans.filter((plan) => {
     if (blockedIds.has(plan.creatorId)) return false;
     if (modeFilter !== "all" && plan.intentMode !== modeFilter) return false;
     if (cityFilter) {
       const planCity = normalizeCityText(plan.city);
-      if (
-        !planCity.includes(cityFilter) &&
-        !cityFilter.includes(planCity)
-      ) {
+      if (!planCity.includes(cityFilter) && !cityFilter.includes(planCity)) {
         return false;
       }
     }
     return true;
   });
 
-  if (visiblePlans.length === 0) {
+  if (candidatePlans.length === 0) {
     res.json({ plans: [] });
     return;
   }
 
-  const planIds = visiblePlans.map((p) => p.id);
-  const creatorIds = Array.from(new Set(visiblePlans.map((p) => p.creatorId)));
+  const planIds = candidatePlans.map((p) => p.id);
 
-  const [membersRows, creatorsRows, photosRows] = await Promise.all([
-    db
-      .select({
-        planId: planMembersTable.planId,
-        userId: planMembersTable.userId,
-        role: planMembersTable.role,
-      })
-      .from(planMembersTable)
-      .where(inArray(planMembersTable.planId, planIds)),
+  const membersRows = await db
+    .select({
+      planId: planMembersTable.planId,
+      userId: planMembersTable.userId,
+      role: planMembersTable.role,
+    })
+    .from(planMembersTable)
+    .where(inArray(planMembersTable.planId, planIds));
+
+  const membersByPlan = new Map<
+    string,
+    Array<{ userId: string; role: string }>
+  >();
+  const involvedUserIds = new Set<string>(
+    candidatePlans.map((p) => p.creatorId),
+  );
+
+  for (const m of membersRows) {
+    if (blockedIds.has(m.userId)) continue;
+    const list = membersByPlan.get(m.planId) ?? [];
+    list.push({ userId: m.userId, role: m.role });
+    membersByPlan.set(m.planId, list);
+    involvedUserIds.add(m.userId);
+  }
+
+  const scopedPlans = candidatePlans.filter((plan) => {
+    const members = membersByPlan.get(plan.id) ?? [];
+    const isHost = plan.creatorId === viewerId;
+    const isJoined = members.some((m) => m.userId === viewerId);
+
+    if (tabFilter === "mine") return isHost;
+    if (tabFilter === "joined") return isJoined && !isHost;
+    return true;
+  });
+
+  if (scopedPlans.length === 0) {
+    res.json({ plans: [] });
+    return;
+  }
+
+  const userIdList = Array.from(involvedUserIds);
+
+  const [usersRows, photosRows] = await Promise.all([
     db
       .select({
         id: usersTable.id,
@@ -141,7 +188,7 @@ router.get("/plans", requireAuth, async (req, res): Promise<void> => {
         city: usersTable.city,
       })
       .from(usersTable)
-      .where(inArray(usersTable.id, creatorIds)),
+      .where(inArray(usersTable.id, userIdList)),
     db
       .select({
         userId: userPhotosTable.userId,
@@ -149,7 +196,7 @@ router.get("/plans", requireAuth, async (req, res): Promise<void> => {
         isAvatar: userPhotosTable.isAvatar,
       })
       .from(userPhotosTable)
-      .where(inArray(userPhotosTable.userId, creatorIds))
+      .where(inArray(userPhotosTable.userId, userIdList))
       .orderBy(
         desc(userPhotosTable.isAvatar),
         asc(userPhotosTable.sortOrder),
@@ -157,18 +204,7 @@ router.get("/plans", requireAuth, async (req, res): Promise<void> => {
       ),
   ]);
 
-  const membersByPlan = new Map<
-    string,
-    Array<{ userId: string; role: string }>
-  >();
-  for (const m of membersRows) {
-    if (blockedIds.has(m.userId)) continue;
-    const list = membersByPlan.get(m.planId) ?? [];
-    list.push({ userId: m.userId, role: m.role });
-    membersByPlan.set(m.planId, list);
-  }
-
-  const creatorMap = new Map(creatorsRows.map((c) => [c.id, c]));
+  const userMap = new Map(usersRows.map((u) => [u.id, u]));
   const photoMap = new Map<string, string>();
   for (const ph of photosRows) {
     if (!photoMap.has(ph.userId)) {
@@ -176,13 +212,25 @@ router.get("/plans", requireAuth, async (req, res): Promise<void> => {
     }
   }
 
-  const formatted = visiblePlans.map((plan) => {
+  const formatted = scopedPlans.map((plan) => {
     const members = membersByPlan.get(plan.id) ?? [];
     const membersCount = members.length;
     const spotsLeft = Math.max(0, plan.maxSpots - membersCount);
     const isJoined = members.some((m) => m.userId === viewerId);
     const isHost = plan.creatorId === viewerId;
-    const creator = creatorMap.get(plan.creatorId);
+    const creator = userMap.get(plan.creatorId);
+    const hostPhoto = photoMap.get(plan.creatorId) ?? null;
+
+    const participants = members.slice(0, 4).map((m) => {
+      const u = userMap.get(m.userId);
+      return {
+        id: m.userId,
+        displayName: u?.displayName ?? "Usuario",
+        photoUrl: photoMap.get(m.userId) ?? null,
+      };
+    });
+
+    const resolvedImage = plan.imageUrl || hostPhoto;
 
     return {
       id: plan.id,
@@ -191,6 +239,9 @@ router.get("/plans", requireAuth, async (req, res): Promise<void> => {
       intentMode: plan.intentMode,
       city: plan.city,
       scheduledFor: plan.scheduledFor,
+      imageUrl: resolvedImage,
+      photoUrl: resolvedImage,
+      participants,
       maxSpots: plan.maxSpots,
       membersCount,
       spotsLeft,
@@ -201,7 +252,7 @@ router.get("/plans", requireAuth, async (req, res): Promise<void> => {
       host: {
         id: plan.creatorId,
         displayName: creator?.displayName ?? "Usuario",
-        photoUrl: photoMap.get(plan.creatorId) ?? null,
+        photoUrl: hostPhoto,
       },
     };
   });
@@ -209,7 +260,7 @@ router.get("/plans", requireAuth, async (req, res): Promise<void> => {
   res.json({ plans: formatted });
 });
 
-// Crear un plan y unir automáticamente al creador como HOST
+// Crear un plan, subir imagen al bucket si aplica y unir al creador como HOST
 router.post("/plans", requireAuth, async (req, res): Promise<void> => {
   const viewerId = req.auth!.userId;
   const body = (req.body ?? {}) as Record<string, unknown>;
@@ -236,6 +287,22 @@ router.post("/plans", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
+  let imageUrl: string | null = null;
+  try {
+    imageUrl = await uploadPlanImageIfNeeded(
+      body.imageUrl ?? body.photoUrl,
+      viewerId,
+    );
+  } catch (err) {
+    res.status(502).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : "No se pudo subir la imagen del plan.",
+    });
+    return;
+  }
+
   const created = await db.transaction(async (tx) => {
     const [plan] = await tx
       .insert(plansTable)
@@ -246,6 +313,7 @@ router.post("/plans", requireAuth, async (req, res): Promise<void> => {
         intentMode,
         city: city.slice(0, 80),
         scheduledFor,
+        imageUrl,
         maxSpots,
         status: "OPEN",
       })
@@ -266,6 +334,8 @@ router.post("/plans", requireAuth, async (req, res): Promise<void> => {
   res.status(201).json({
     plan: {
       ...created,
+      imageUrl: created.imageUrl ?? null,
+      photoUrl: created.imageUrl ?? null,
       membersCount: 1,
       spotsLeft: Math.max(0, created.maxSpots - 1),
       isJoined: true,

@@ -31,6 +31,55 @@ import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
+type ConnectionMode = "DATING" | "FRIENDSHIP" | "PLANS";
+
+function normalizeMode(raw: unknown): ConnectionMode | null {
+  if (typeof raw !== "string") return null;
+  const val = raw.trim().toUpperCase();
+  if (val === "DATING" || val === "CITAS" || val === "CITA") return "DATING";
+  if (val === "PLANS" || val === "PLANES" || val === "COMPANIONSHIP") return "PLANS";
+  if (val === "FRIENDSHIP" || val === "AMISTAD") return "FRIENDSHIP";
+  return null;
+}
+
+function resolveConnectionModes(
+  likeRows: Array<Record<string, unknown>>,
+  viewerIntentions: unknown,
+  otherIntentions: unknown,
+): ConnectionMode[] {
+  const found = new Set<ConnectionMode>();
+
+  // 1. Modos guardados en likesTable entre ambos usuarios (si la tabla tiene mode/intent)
+  for (const row of likeRows) {
+    const candidate = row.mode ?? row.intent ?? row.connectionMode;
+    const normalized = normalizeMode(candidate);
+    if (normalized) found.add(normalized);
+  }
+
+  // 2. Si likesTable no guarda modo, usar la intersección de relationshipIntentions
+  if (found.size === 0 && Array.isArray(viewerIntentions) && Array.isArray(otherIntentions)) {
+    const viewerSet = new Set(
+      viewerIntentions.map(normalizeMode).filter((m): m is ConnectionMode => m !== null),
+    );
+    for (const item of otherIntentions) {
+      const normalized = normalizeMode(item);
+      if (normalized && viewerSet.has(normalized)) {
+        found.add(normalized);
+      }
+    }
+  }
+
+  // 3. Respaldo con las intenciones declaradas del otro perfil
+  if (found.size === 0 && Array.isArray(otherIntentions)) {
+    for (const item of otherIntentions) {
+      const normalized = normalizeMode(item);
+      if (normalized) found.add(normalized);
+    }
+  }
+
+  return found.size > 0 ? Array.from(found) : ["FRIENDSHIP"];
+}
+
 router.get("/connections", requireAuth, async (req, res): Promise<void> => {
   const viewerId = req.auth!.userId;
   const [viewer] = await db
@@ -66,7 +115,7 @@ router.get("/connections", requireAuth, async (req, res): Promise<void> => {
     match.userA === viewerId ? match.userB : match.userA,
   );
   const matchIds = matches.map((match) => match.id);
-  const [otherUsers, conversations, photoRows] = await Promise.all([
+  const [otherUsers, conversations, photoRows, mutualLikes] = await Promise.all([
     db
       .select({
         id: usersTable.id,
@@ -104,7 +153,23 @@ router.get("/connections", requireAuth, async (req, res): Promise<void> => {
         asc(userPhotosTable.sortOrder),
         asc(userPhotosTable.createdAt),
       ),
+    db
+      .select()
+      .from(likesTable)
+      .where(
+        or(
+          and(
+            eq(likesTable.actorId, viewerId),
+            inArray(likesTable.targetId, otherIds),
+          ),
+          and(
+            inArray(likesTable.actorId, otherIds),
+            eq(likesTable.targetId, viewerId),
+          ),
+        ),
+      ),
   ]);
+
   const otherById = new Map(otherUsers.map((user) => [user.id, user]));
   const conversationByMatch = new Map(
     conversations.map((conversation) => [conversation.matchId, conversation]),
@@ -115,6 +180,15 @@ router.get("/connections", requireAuth, async (req, res): Promise<void> => {
       primaryPhotoByUser.set(row.userId, row.dataUri);
     }
   }
+
+  const likesByOtherUser = new Map<string, Array<Record<string, unknown>>>();
+  for (const like of mutualLikes) {
+    const otherId = like.actorId === viewerId ? like.targetId : like.actorId;
+    const list = likesByOtherUser.get(otherId) ?? [];
+    list.push(like as Record<string, unknown>);
+    likesByOtherUser.set(otherId, list);
+  }
+
   const blockedPairs = await Promise.all(
     otherIds.map(async (otherId) => [
       otherId,
@@ -137,11 +211,20 @@ router.get("/connections", requireAuth, async (req, res): Promise<void> => {
     ) {
       return [];
     }
+
+    const modes = resolveConnectionModes(
+      likesByOtherUser.get(profileId) ?? [],
+      viewer.relationshipIntentions,
+      profile.relationshipIntentions,
+    );
+
     const baseProfile = toDiscoveryProfile(profile, "WITHIN_YOUR_PREFERENCES");
     return [
       {
         matchId: match.id,
         conversationId: conversation.id,
+        mode: modes[0],
+        modes,
         profile: {
           ...baseProfile,
           photoUrl: primaryPhotoByUser.get(profile.id) ?? baseProfile.photoUrl ?? null,

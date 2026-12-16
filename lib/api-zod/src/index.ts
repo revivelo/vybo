@@ -2,6 +2,7 @@ import * as zod from "zod";
 import {
   CompleteOnboardingBody as BaseCompleteOnboardingBody,
   CompleteOnboardingResponse as BaseCompleteOnboardingResponse,
+  GetConnectionsResponse as BaseGetConnectionsResponse,
   GetProfileResponse as BaseGetProfileResponse,
   UpdateProfileBody as BaseUpdateProfileBody,
   UpdateProfileResponse as BaseUpdateProfileResponse,
@@ -42,6 +43,36 @@ export const CompleteOnboardingBody = BaseCompleteOnboardingBody.extend(
 
 export const CompleteOnboardingResponse = BaseCompleteOnboardingResponse.extend(
   locationResponseFieldsSchema,
+);
+
+const connectionModeSchema = zod.enum(["DATING", "FRIENDSHIP", "PLANS"]);
+
+export const GetConnectionsResponse = BaseGetConnectionsResponse.superRefine(
+  (items, ctx) => {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i] as Record<string, unknown>;
+      if (item.mode !== undefined && item.mode !== null) {
+        const parsed = connectionModeSchema.safeParse(item.mode);
+        if (!parsed.success) {
+          ctx.addIssue({
+            code: zod.ZodIssueCode.custom,
+            path: [i, "mode"],
+            message: "Invalid connection mode",
+          });
+        }
+      }
+      if (item.modes !== undefined && item.modes !== null) {
+        const parsed = zod.array(connectionModeSchema).safeParse(item.modes);
+        if (!parsed.success) {
+          ctx.addIssue({
+            code: zod.ZodIssueCode.custom,
+            path: [i, "modes"],
+            message: "Invalid connection modes",
+          });
+        }
+      }
+    }
+  },
 );
 
 const photoDataUriSchema = zod.string().refine(

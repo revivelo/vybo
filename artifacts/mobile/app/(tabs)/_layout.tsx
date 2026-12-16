@@ -31,7 +31,7 @@ function NativeTabLayout() {
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="connections">
         <NativeTabs.Trigger.Icon
-          sf={{ default: 'heart', selected: 'heart.fill' }}
+          sf={{ default: 'person.2', selected: 'person.2.fill' }}
         />
         <NativeTabs.Trigger.Label>{t('connections')}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
@@ -52,12 +52,6 @@ function NativeTabLayout() {
           }}
         />
         <NativeTabs.Trigger.Label>{t('profile')}</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="safety">
-        <NativeTabs.Trigger.Icon
-          sf={{ default: 'shield', selected: 'shield.fill' }}
-        />
-        <NativeTabs.Trigger.Label>{t('safety')}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   );
@@ -138,7 +132,7 @@ function ClassicTabLayout() {
           title: t('connections'),
           tabBarIcon: ({ focused }) => (
             <Feather
-              name="heart"
+              name="users"
               size={21}
               color={focused ? colors.success : colors.navigationText}
             />
@@ -165,19 +159,6 @@ function ClassicTabLayout() {
           tabBarIcon: ({ focused }) => (
             <Feather
               name="user"
-              size={21}
-              color={focused ? colors.success : colors.navigationText}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="safety"
-        options={{
-          title: t('safety'),
-          tabBarIcon: ({ focused }) => (
-            <Feather
-              name="shield"
               size={21}
               color={focused ? colors.success : colors.navigationText}
             />

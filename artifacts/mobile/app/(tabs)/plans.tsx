@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -11,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
 import { Feather } from '@expo/vector-icons';
 import { getStoredAccessToken } from '@/lib/token-storage';
 import {
@@ -30,6 +32,13 @@ import { useColors } from '@/hooks/useColors';
 const FALLBACK_DOMAIN = 'vybo-yyqy.onrender.com';
 
 type PlanTagMode = 'plans' | 'friendship' | 'dating' | 'open';
+type PlanTab = 'nearby' | 'mine' | 'joined';
+
+interface PlanParticipant {
+  id: string;
+  displayName?: string;
+  photoUrl?: string | null;
+}
 
 interface PlanItem {
   id: string;
@@ -37,7 +46,13 @@ interface PlanItem {
   description: string;
   intentMode: string;
   city: string;
+  distanceKm?: number | null;
   scheduledFor?: string | null;
+  dayLabel?: string | null;
+  timeLabel?: string | null;
+  imageUrl?: string | null;
+  photoUrl?: string | null;
+  participants?: PlanParticipant[];
   maxSpots: number;
   membersCount: number;
   spotsLeft: number;
@@ -65,20 +80,115 @@ const PLAN_MODE_OPTIONS: Array<{
   es: string;
   en: string;
 }> = [
-  { key: 'plans', es: 'Planes', en: 'Plans' },
   { key: 'friendship', es: 'Amistad', en: 'Friendship' },
+  { key: 'plans', es: 'Planes', en: 'Plans' },
   { key: 'dating', es: 'Citas', en: 'Dating' },
   { key: 'open', es: 'Abierto a conocer', en: 'Open to meet' },
 ];
 
+const PLAN_TABS: Array<{
+  key: PlanTab;
+  es: string;
+  en: string;
+}> = [
+  { key: 'nearby', es: 'Cerca de ti', en: 'Nearby' },
+  { key: 'mine', es: 'Mis planes', en: 'My plans' },
+  { key: 'joined', es: 'Participando', en: 'Joined' },
+];
+
 function getApiBaseUrl(): string {
   const domain =
-    process.env.EXPO_PUBLIC_DOMAIN?.trim() || FALLBACK_DOMAIN;
+    process.env.EXPO_PUBLIC_API_URL?.trim() ||
+    process.env.EXPO_PUBLIC_DOMAIN?.trim() ||
+    FALLBACK_DOMAIN;
   if (!domain) return '';
   if (domain.startsWith('http://') || domain.startsWith('https://')) {
     return domain.replace(/\/+$/, '');
   }
   return `https://${domain.replace(/\/+$/, '')}`;
+}
+
+function formatPlanSchedule(
+  plan: PlanItem,
+  locale: 'es' | 'en',
+): string {
+  if (plan.dayLabel && plan.timeLabel) {
+    return `${plan.dayLabel} · ${plan.timeLabel}`;
+  }
+  if (plan.dayLabel) return plan.dayLabel;
+  if (!plan.scheduledFor) {
+    return locale === 'es' ? 'Hoy · Por confirmar' : 'Today · TBD';
+  }
+
+  const date = new Date(plan.scheduledFor);
+  if (Number.isNaN(date.getTime())) {
+    return plan.scheduledFor;
+  }
+
+  const now = new Date();
+  const isToday =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  const isTomorrow =
+    date.getFullYear() === tomorrow.getFullYear() &&
+    date.getMonth() === tomorrow.getMonth() &&
+    date.getDate() === tomorrow.getDate();
+
+  const dayPart = isToday
+    ? locale === 'es'
+      ? 'Hoy'
+      : 'Today'
+    : isTomorrow
+      ? locale === 'es'
+        ? 'Mañana'
+        : 'Tomorrow'
+      : date.toLocaleDateString(locale === 'es' ? 'es-ES' : 'en-US', {
+          weekday: 'short',
+        });
+
+  const timePart = date.toLocaleTimeString(locale === 'es' ? 'es-ES' : 'en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+
+  return `${dayPart} · ${timePart}`;
+}
+
+function buildScheduledIso(dayInput: string, timeInput: string): string | undefined {
+  const cleanDay = dayInput.trim();
+  const cleanTime = timeInput.trim();
+  if (!cleanDay && !cleanTime) return undefined;
+
+  const now = new Date();
+  const target = new Date(now);
+
+  const normalizedDay = cleanDay.toLowerCase();
+  if (normalizedDay === 'mañana' || normalizedDay === 'manana' || normalizedDay === 'tomorrow') {
+    target.setDate(now.getDate() + 1);
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(cleanDay)) {
+    const [y, m, d] = cleanDay.split('-').map(Number);
+    target.setFullYear(y, m - 1, d);
+  } else if (/^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(cleanDay)) {
+    const parts = cleanDay.split('/').map(Number);
+    const day = parts[0];
+    const month = parts[1] - 1;
+    const year = parts[2] ? (parts[2] < 100 ? 2000 + parts[2] : parts[2]) : now.getFullYear();
+    target.setFullYear(year, month, day);
+  }
+
+  const timeMatch = cleanTime.match(/^(\d{1,2})[:.](\d{2})$/);
+  if (timeMatch) {
+    const hours = Math.min(23, Math.max(0, Number(timeMatch[1])));
+    const minutes = Math.min(59, Math.max(0, Number(timeMatch[2])));
+    target.setHours(hours, minutes, 0, 0);
+  }
+
+  return target.toISOString();
 }
 
 export default function PlansScreen() {
@@ -89,12 +199,11 @@ export default function PlansScreen() {
   const apiBase = getApiBaseUrl();
   const defaultCity = String(profile?.city ?? '').trim();
 
+  const [activeTab, setActiveTab] = useState<PlanTab>('nearby');
   const [plans, setPlans] = useState<PlanItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [selectedFilter, setSelectedFilter] = useState<'all' | PlanTagMode>('all');
-  const [onlyMyCity, setOnlyMyCity] = useState(false);
   const [busyPlanId, setBusyPlanId] = useState<string | null>(null);
 
   // Estado para crear un plan
@@ -102,6 +211,9 @@ export default function PlansScreen() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [city, setCity] = useState(defaultCity);
+  const [dayText, setDayText] = useState(locale === 'es' ? 'Hoy' : 'Today');
+  const [timeText, setTimeText] = useState('18:30');
+  const [imageUri, setImageUri] = useState<string | null>(null);
   const [intentMode, setIntentMode] = useState<PlanTagMode>('plans');
   const [maxSpots, setMaxSpots] = useState('6');
   const [creating, setCreating] = useState(false);
@@ -147,6 +259,22 @@ export default function PlansScreen() {
     [apiBase, getToken],
   );
 
+  const filterPlansByTab = useCallback(
+    (items: PlanItem[], tab: PlanTab): PlanItem[] => {
+      const currentUserId = user?.id;
+      if (tab === 'mine') {
+        return items.filter(
+          (p) => p.isHost || (currentUserId && p.host?.id === currentUserId),
+        );
+      }
+      if (tab === 'joined') {
+        return items.filter((p) => p.isJoined && !p.isHost);
+      }
+      return items;
+    },
+    [user?.id],
+  );
+
   const loadPlans = useCallback(
     async (isPullRefresh = false) => {
       if (!configured || !user) return;
@@ -159,15 +287,13 @@ export default function PlansScreen() {
 
       try {
         const params = new URLSearchParams();
-        if (selectedFilter !== 'all') {
-          params.set('mode', selectedFilter);
-        }
-        if (onlyMyCity && defaultCity) {
-          params.set('city', defaultCity);
-        }
-        const query = params.toString() ? `?${params.toString()}` : '';
-        const data = await apiRequest<{ plans: PlanItem[] }>(`/api/plans${query}`);
-        setPlans(Array.isArray(data.plans) ? data.plans : []);
+        params.set('tab', activeTab);
+        params.set('scope', activeTab);
+        const data = await apiRequest<{ plans: PlanItem[] }>(
+          `/api/plans?${params.toString()}`,
+        );
+        const rawList = Array.isArray(data.plans) ? data.plans : [];
+        setPlans(filterPlansByTab(rawList, activeTab));
       } catch (err) {
         setError(
           err instanceof Error && err.message
@@ -179,7 +305,7 @@ export default function PlansScreen() {
         setRefreshing(false);
       }
     },
-    [configured, user, selectedFilter, onlyMyCity, defaultCity, apiRequest, t],
+    [configured, user, activeTab, apiRequest, filterPlansByTab, t],
   );
 
   useFocusEffect(
@@ -187,6 +313,36 @@ export default function PlansScreen() {
       void loadPlans(false);
     }, [loadPlans]),
   );
+
+  const handlePickImage = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        t('unavailableTitle'),
+        locale === 'es'
+          ? 'Necesitamos permiso para acceder a tus fotos.'
+          : 'Permission to access your photo library is required.',
+      );
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [4, 3],
+      quality: 0.7,
+      base64: true,
+    });
+
+    if (result.canceled || !result.assets?.[0]) return;
+    const asset = result.assets[0];
+    if (asset.base64) {
+      const mime = asset.mimeType || 'image/jpeg';
+      setImageUri(`data:${mime};base64,${asset.base64}`);
+    } else if (asset.uri) {
+      setImageUri(asset.uri);
+    }
+  };
 
   const loadPlanMessages = useCallback(
     async (planId: string) => {
@@ -247,6 +403,8 @@ export default function PlansScreen() {
     const safeTitle = title.trim();
     const safeCity = (city || defaultCity).trim();
     const safeDesc = description.trim();
+    const safeDay = dayText.trim();
+    const safeTime = timeText.trim();
     const parsedSpots = Math.min(30, Math.max(2, Number(maxSpots) || 6));
 
     if (!safeTitle || !safeCity) {
@@ -259,6 +417,8 @@ export default function PlansScreen() {
       return;
     }
 
+    const scheduledFor = buildScheduledIso(safeDay, safeTime);
+
     setCreating(true);
     try {
       const created = await apiRequest<{ plan: PlanItem }>('/api/plans', {
@@ -269,11 +429,19 @@ export default function PlansScreen() {
           city: safeCity,
           intentMode,
           maxSpots: parsedSpots,
+          scheduledFor,
+          dayLabel: safeDay || undefined,
+          timeLabel: safeTime || undefined,
+          imageUrl: imageUri || undefined,
+          photoUrl: imageUri || undefined,
         }),
       });
 
       setTitle('');
       setDescription('');
+      setDayText(locale === 'es' ? 'Hoy' : 'Today');
+      setTimeText('18:30');
+      setImageUri(null);
       setMaxSpots('6');
       setCreateModalOpen(false);
       await loadPlans(false);
@@ -336,22 +504,28 @@ export default function PlansScreen() {
     return locale === 'es' ? 'Planes' : 'Plans';
   };
 
+  const getPlanImage = (plan: PlanItem) =>
+    plan.imageUrl || plan.photoUrl || plan.host?.photoUrl || null;
+
+  const getPlanAvatars = (plan: PlanItem): string[] => {
+    const list: string[] = [];
+    if (Array.isArray(plan.participants)) {
+      for (const p of plan.participants) {
+        if (p.photoUrl) list.push(p.photoUrl);
+      }
+    }
+    if (list.length === 0 && plan.host?.photoUrl) {
+      list.push(plan.host.photoUrl);
+    }
+    return list.slice(0, 3);
+  };
+
   return (
     <AppScreen scroll tabbed contentStyle={styles.content}>
+      {/* Cabecera compacta con botón + arriba a la derecha */}
       <View style={styles.header}>
         <View style={styles.heading}>
-          <Text style={[styles.eyebrow, { color: colors.primary }]}>
-            {locale === 'es' ? 'ACTIVIDAD LOCAL' : 'LOCAL PLANS'} ·{' '}
-            {locale.toUpperCase()}
-          </Text>
-          <PageTitle
-            title={locale === 'es' ? 'Planes' : 'Plans'}
-            subtitle={
-              locale === 'es'
-                ? 'Únete a un plan de tu zona o crea uno para chatear con la gente interesada.'
-                : 'Join a local plan or create one to chat with interested people.'
-            }
-          />
+          <PageTitle title={locale === 'es' ? 'Planes' : 'Plans'} />
         </View>
         <View style={styles.headerActions}>
           {refreshing ? (
@@ -364,58 +538,41 @@ export default function PlansScreen() {
             onPress={() => void loadPlans(true)}
             testID="plans-refresh"
           />
-        </View>
-      </View>
-
-      <AppButton
-        label={locale === 'es' ? '+ Crear un plan' : '+ Create a plan'}
-        onPress={() => {
-          if (!city && defaultCity) setCity(defaultCity);
-          setCreateModalOpen(true);
-        }}
-        testID="plans-open-create"
-      />
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filterBar}
-      >
-        <Pressable
-          onPress={() => setSelectedFilter('all')}
-          style={[
-            styles.filterPill,
-            {
-              backgroundColor:
-                selectedFilter === 'all' ? colors.primary : colors.card,
-              borderColor:
-                selectedFilter === 'all' ? colors.primary : colors.border,
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.filterText,
+          <Pressable
+            onPress={() => {
+              if (!city && defaultCity) setCity(defaultCity);
+              setCreateModalOpen(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={locale === 'es' ? 'Crear plan' : 'Create plan'}
+            testID="plans-open-create"
+            style={({ pressed }) => [
+              styles.plusButton,
               {
-                color:
-                  selectedFilter === 'all'
-                    ? colors.primaryForeground
-                    : colors.foreground,
+                borderColor: colors.primary,
+                backgroundColor: pressed ? colors.secondary : 'transparent',
               },
             ]}
           >
-            {locale === 'es' ? 'Todos' : 'All'}
-          </Text>
-        </Pressable>
+            <Feather name="plus" size={20} color={colors.primary} />
+          </Pressable>
+        </View>
+      </View>
 
-        {PLAN_MODE_OPTIONS.map((opt) => {
-          const active = selectedFilter === opt.key;
+      {/* Pestañas principales: Cerca de ti | Mis planes | Participando */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.tabsBar}
+      >
+        {PLAN_TABS.map((tab) => {
+          const active = activeTab === tab.key;
           return (
             <Pressable
-              key={opt.key}
-              onPress={() => setSelectedFilter(opt.key)}
+              key={tab.key}
+              onPress={() => setActiveTab(tab.key)}
               style={[
-                styles.filterPill,
+                styles.tabPill,
                 {
                   backgroundColor: active ? colors.primary : colors.card,
                   borderColor: active ? colors.primary : colors.border,
@@ -424,7 +581,7 @@ export default function PlansScreen() {
             >
               <Text
                 style={[
-                  styles.filterText,
+                  styles.tabText,
                   {
                     color: active
                       ? colors.primaryForeground
@@ -432,35 +589,11 @@ export default function PlansScreen() {
                   },
                 ]}
               >
-                {locale === 'es' ? opt.es : opt.en}
+                {locale === 'es' ? tab.es : tab.en}
               </Text>
             </Pressable>
           );
         })}
-
-        {defaultCity ? (
-          <Pressable
-            onPress={() => setOnlyMyCity((prev) => !prev)}
-            style={[
-              styles.filterPill,
-              {
-                backgroundColor: onlyMyCity ? colors.secondary : colors.card,
-                borderColor: onlyMyCity ? colors.primary : colors.border,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.filterText,
-                {
-                  color: onlyMyCity ? colors.primary : colors.foreground,
-                },
-              ]}
-            >
-              {locale === 'es' ? `Zona: ${defaultCity}` : `Area: ${defaultCity}`}
-            </Text>
-          </Pressable>
-        ) : null}
       </ScrollView>
 
       {error ? (
@@ -477,21 +610,38 @@ export default function PlansScreen() {
         <EmptyState
           icon="calendar"
           title={
-            locale === 'es'
-              ? 'No hay planes abiertos aún'
-              : 'No open plans yet'
+            activeTab === 'mine'
+              ? locale === 'es'
+                ? 'Aún no has creado planes'
+                : 'You have not created plans yet'
+              : activeTab === 'joined'
+                ? locale === 'es'
+                  ? 'Aún no participas en ningún plan'
+                  : 'You are not joined to any plan yet'
+                : locale === 'es'
+                  ? 'No hay planes cerca de ti aún'
+                  : 'No plans near you yet'
           }
           body={
             locale === 'es'
-              ? 'Crea el primer plan de tu zona para que otras personas interesadas puedan unirse y chatear.'
-              : 'Create the first plan in your area so people nearby can join and chat.'
+              ? 'Pulsa el botón + arriba a la derecha para crear un plan con foto, día y hora.'
+              : 'Tap the + button at the top right to create a plan with photo, day, and time.'
           }
         />
       ) : null}
 
+      {/* Tarjetas horizontales de planes */}
       {plans.map((plan) => {
         const isBusy = busyPlanId === plan.id;
         const canJoin = plan.isJoined || plan.isHost || plan.spotsLeft > 0;
+        const planImage = getPlanImage(plan);
+        const avatars = getPlanAvatars(plan);
+        const extraCount = Math.max(0, plan.membersCount - avatars.length);
+        const scheduleLabel = formatPlanSchedule(plan, locale);
+        const locationLabel =
+          typeof plan.distanceKm === 'number'
+            ? `${plan.city} · ${plan.distanceKm} km`
+            : plan.city;
 
         return (
           <View
@@ -501,77 +651,161 @@ export default function PlansScreen() {
               { backgroundColor: colors.card, borderColor: colors.border },
             ]}
           >
-            <View style={styles.planTopRow}>
-              <View
-                style={[
-                  styles.modeBadge,
-                  { backgroundColor: colors.secondary },
-                ]}
-              >
-                <Text
+            {/* Columna izquierda: Imagen */}
+            <View
+              style={[
+                styles.planMedia,
+                { backgroundColor: colors.background },
+              ]}
+            >
+              {planImage ? (
+                <Image
+                  source={{ uri: planImage }}
+                  style={styles.planImage}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={styles.planImagePlaceholder}>
+                  <Feather
+                    name="calendar"
+                    size={26}
+                    color={colors.mutedForeground}
+                  />
+                </View>
+              )}
+            </View>
+
+            {/* Columna derecha: Detalles y acción */}
+            <View style={styles.planBody}>
+              <View style={styles.planTopRow}>
+                <View
                   style={[
-                    styles.modeBadgeText,
-                    { color: colors.secondaryForeground },
+                    styles.modeBadge,
+                    { backgroundColor: colors.secondary },
                   ]}
                 >
-                  {modeLabel(plan.intentMode)}
+                  <Feather
+                    name="users"
+                    size={11}
+                    color={colors.secondaryForeground}
+                  />
+                  <Text
+                    style={[
+                      styles.modeBadgeText,
+                      { color: colors.secondaryForeground },
+                    ]}
+                  >
+                    {modeLabel(plan.intentMode)}
+                  </Text>
+                </View>
+              </View>
+
+              <Text
+                style={[styles.planTitle, { color: colors.foreground }]}
+                numberOfLines={2}
+              >
+                {plan.title}
+              </Text>
+
+              <View style={styles.metaRow}>
+                <Feather name="map-pin" size={13} color={colors.primary} />
+                <Text
+                  style={[styles.metaText, { color: colors.mutedForeground }]}
+                  numberOfLines={1}
+                >
+                  {locationLabel}
                 </Text>
               </View>
-              <Text style={[styles.spotsText, { color: colors.mutedForeground }]}>
-                {locale === 'es'
-                  ? `${plan.membersCount} unidos · ${plan.spotsLeft} plazas`
-                  : `${plan.membersCount} joined · ${plan.spotsLeft} left`}
-              </Text>
-            </View>
 
-            <Text style={[styles.planTitle, { color: colors.foreground }]}>
-              {plan.title}
-            </Text>
+              <View style={styles.metaRow}>
+                <Feather name="calendar" size={13} color={colors.primary} />
+                <Text
+                  style={[styles.metaText, { color: colors.mutedForeground }]}
+                  numberOfLines={1}
+                >
+                  {scheduleLabel}
+                </Text>
+              </View>
 
-            <View style={styles.metaRow}>
-              <Feather name="map-pin" size={14} color={colors.primary} />
-              <Text style={[styles.metaText, { color: colors.mutedForeground }]}>
-                {plan.city} ·{' '}
-                {locale === 'es'
-                  ? `Organiza ${plan.host.displayName}`
-                  : `Hosted by ${plan.host.displayName}`}
-              </Text>
-            </View>
+              <View style={styles.planBottomRow}>
+                <View style={styles.avatarsRow}>
+                  {avatars.map((uri, idx) => (
+                    <Image
+                      key={`${plan.id}-av-${idx}`}
+                      source={{ uri }}
+                      style={[
+                        styles.avatarThumb,
+                        {
+                          borderColor: colors.card,
+                          marginLeft: idx === 0 ? 0 : -8,
+                        },
+                      ]}
+                    />
+                  ))}
+                  {extraCount > 0 ? (
+                    <Text
+                      style={[
+                        styles.extraCountText,
+                        { color: colors.mutedForeground },
+                      ]}
+                    >
+                      +{extraCount}
+                    </Text>
+                  ) : null}
+                </View>
 
-            {plan.description ? (
-              <Text
-                style={[styles.planDesc, { color: colors.foreground }]}
-              >
-                {plan.description}
-              </Text>
-            ) : null}
-
-            <View style={styles.planFooter}>
-              <AppButton
-                label={
-                  plan.isJoined || plan.isHost
-                    ? locale === 'es'
-                      ? 'Abrir chat grupal'
-                      : 'Open group chat'
-                    : plan.spotsLeft <= 0
-                      ? locale === 'es'
-                        ? 'Plan completo'
-                        : 'Plan full'
-                      : locale === 'es'
-                        ? 'Unirme y entrar al chat'
-                        : 'Join & enter chat'
-                }
-                disabled={!canJoin || isBusy}
-                loading={isBusy}
-                onPress={() => void handleJoinAndOpenChat(plan)}
-                testID={`plan-action-${plan.id}`}
-              />
+                <Pressable
+                  disabled={!canJoin || isBusy}
+                  onPress={() => void handleJoinAndOpenChat(plan)}
+                  testID={`plan-action-${plan.id}`}
+                  style={({ pressed }) => [
+                    styles.joinPill,
+                    {
+                      backgroundColor: !canJoin
+                        ? colors.border
+                        : pressed
+                          ? colors.secondary
+                          : colors.primary,
+                    },
+                  ]}
+                >
+                  {isBusy ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={colors.primaryForeground}
+                    />
+                  ) : (
+                    <Text
+                      style={[
+                        styles.joinPillText,
+                        {
+                          color: !canJoin
+                            ? colors.mutedForeground
+                            : colors.primaryForeground,
+                        },
+                      ]}
+                    >
+                      {plan.isJoined || plan.isHost
+                        ? locale === 'es'
+                          ? 'Chat'
+                          : 'Chat'
+                        : plan.spotsLeft <= 0
+                          ? locale === 'es'
+                            ? 'Completo'
+                            : 'Full'
+                          : locale === 'es'
+                            ? 'Unirme'
+                            : 'Join'}
+                    </Text>
+                  )}
+                </Pressable>
+              </View>
             </View>
           </View>
         );
       })}
 
-      {/* Modal: Crear Plan */}
+      {/* Modal: Crear Plan (con imagen, día y hora) */}
       <Modal
         visible={createModalOpen}
         animationType="slide"
@@ -596,14 +830,60 @@ export default function PlansScreen() {
           </View>
 
           <ScrollView contentContainerStyle={styles.modalBody}>
+            {/* Selector de imagen */}
+            <View style={styles.imagePickerBlock}>
+              <Text style={[styles.sectionLabel, { color: colors.foreground }]}>
+                {locale === 'es' ? 'Foto del plan' : 'Plan photo'}
+              </Text>
+              <Pressable
+                onPress={() => void handlePickImage()}
+                style={[
+                  styles.imagePickerBox,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                {imageUri ? (
+                  <Image
+                    source={{ uri: imageUri }}
+                    style={styles.imagePreview}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <View style={styles.imagePlaceholderContent}>
+                    <Feather name="image" size={24} color={colors.primary} />
+                    <Text
+                      style={[
+                        styles.imagePlaceholderText,
+                        { color: colors.mutedForeground },
+                      ]}
+                    >
+                      {locale === 'es'
+                        ? 'Toca para agregar una imagen'
+                        : 'Tap to add a photo'}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+              {imageUri ? (
+                <Pressable onPress={() => setImageUri(null)}>
+                  <Text style={[styles.removePhotoText, { color: colors.primary }]}>
+                    {locale === 'es' ? 'Quitar imagen' : 'Remove photo'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+
             <Field
               label={locale === 'es' ? 'Título del plan' : 'Plan title'}
               value={title}
               onChangeText={setTitle}
               placeholder={
                 locale === 'es'
-                  ? 'Ej. Café esta tarde, pádel, paseo...'
-                  : 'e.g. Coffee this afternoon, padel, walk...'
+                  ? 'Ej. Café esta tarde, paseo por la playa...'
+                  : 'e.g. Coffee this afternoon, beach walk...'
               }
               maxLength={80}
             />
@@ -612,9 +892,33 @@ export default function PlansScreen() {
               label={locale === 'es' ? 'Ciudad o zona' : 'City or area'}
               value={city}
               onChangeText={setCity}
-              placeholder={locale === 'es' ? 'Ej. Benalmádena, Málaga' : 'e.g. Malaga'}
+              placeholder={
+                locale === 'es' ? 'Ej. Benalmádena, Fuengirola...' : 'e.g. Benalmadena'
+              }
               maxLength={80}
             />
+
+            {/* Día y hora */}
+            <View style={styles.scheduleInputsRow}>
+              <View style={styles.scheduleInputCol}>
+                <Field
+                  label={locale === 'es' ? 'Día' : 'Day'}
+                  value={dayText}
+                  onChangeText={setDayText}
+                  placeholder={locale === 'es' ? 'Hoy, Mañana, Sáb...' : 'Today, Sat...'}
+                  maxLength={30}
+                />
+              </View>
+              <View style={styles.scheduleInputCol}>
+                <Field
+                  label={locale === 'es' ? 'Hora' : 'Time'}
+                  value={timeText}
+                  onChangeText={setTimeText}
+                  placeholder="17:30"
+                  maxLength={10}
+                />
+              </View>
+            </View>
 
             <Field
               label={locale === 'es' ? 'Descripción' : 'Description'}
@@ -823,49 +1127,103 @@ export default function PlansScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 16, gap: 16, paddingBottom: 32 },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  content: { paddingTop: 14, gap: 14, paddingBottom: 32 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   heading: { flex: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  eyebrow: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.7,
-    marginBottom: 8,
+  plusButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  filterBar: { gap: 8, paddingVertical: 2 },
-  filterPill: {
+  tabsBar: { gap: 8, paddingVertical: 2 },
+  tabPill: {
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
   },
-  filterText: { fontSize: 12, fontWeight: '700' },
+  tabText: { fontSize: 13, fontWeight: '700' },
   loaderBox: { paddingVertical: 32, alignItems: 'center' },
   planCard: {
+    flexDirection: 'row',
     borderWidth: 1,
-    borderRadius: 22,
-    padding: 16,
-    gap: 10,
+    borderRadius: 20,
+    overflow: 'hidden',
+  },
+  planMedia: {
+    width: 128,
+    minHeight: 164,
+  },
+  planImage: {
+    width: '100%',
+    height: '100%',
+  },
+  planImagePlaceholder: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  planBody: {
+    flex: 1,
+    padding: 12,
+    gap: 6,
+    justifyContent: 'space-between',
   },
   planTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    justifyContent: 'flex-end',
   },
   modeBadge: {
-    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 12,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
   },
   modeBadgeText: { fontSize: 11, fontWeight: '700' },
-  spotsText: { fontSize: 12, fontWeight: '600' },
-  planTitle: { fontSize: 19, fontWeight: '700' },
+  planTitle: { fontSize: 17, fontWeight: '700', lineHeight: 21 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  metaText: { fontSize: 13 },
-  planDesc: { fontSize: 14, lineHeight: 20 },
-  planFooter: { paddingTop: 4 },
+  metaText: { fontSize: 12, flex: 1 },
+  planBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingTop: 4,
+  },
+  avatarsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  avatarThumb: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  extraCountText: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginLeft: 6,
+  },
+  joinPill: {
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    minWidth: 82,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  joinPillText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
   modalRoot: { flex: 1 },
   modalHeader: {
     flexDirection: 'row',
@@ -877,6 +1235,38 @@ const styles = StyleSheet.create({
   },
   modalTitle: { fontSize: 20, fontWeight: '700' },
   modalBody: { padding: 20, gap: 16, paddingBottom: 40 },
+  imagePickerBlock: { gap: 8 },
+  imagePickerBox: {
+    height: 150,
+    borderRadius: 18,
+    borderWidth: 1,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  imagePreview: {
+    width: '100%',
+    height: '100%',
+  },
+  imagePlaceholderContent: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  imagePlaceholderText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  removePhotoText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  scheduleInputsRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  scheduleInputCol: {
+    flex: 1,
+  },
   chipsBlock: { gap: 10 },
   sectionLabel: { fontSize: 14, fontWeight: '700' },
   chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
