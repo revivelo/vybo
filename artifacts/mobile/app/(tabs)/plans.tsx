@@ -1334,7 +1334,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   planMedia: {
-    width: 112,
+    width: '40%',
+    maxWidth: 150,
     height: 176,
   },
   planImage: {
