@@ -344,6 +344,169 @@ router.post("/plans", requireAuth, async (req, res): Promise<void> => {
   });
 });
 
+// Editar un plan existente (solo creador)
+router.patch("/plans/:id", requireAuth, async (req, res): Promise<void> => {
+  const viewerId = req.auth!.userId;
+  const planId = String(req.params.id ?? "").trim();
+  const body = (req.body ?? {}) as Record<string, unknown>;
+
+  if (!planId) {
+    res.status(400).json({ error: "Invalid plan id." });
+    return;
+  }
+
+  const [existing] = await db
+    .select()
+    .from(plansTable)
+    .where(eq(plansTable.id, planId))
+    .limit(1);
+
+  if (!existing) {
+    res.status(404).json({ error: "Plan not found." });
+    return;
+  }
+
+  if (existing.creatorId !== viewerId) {
+    res.status(403).json({ error: "Only the plan creator can edit it." });
+    return;
+  }
+
+  const title =
+    body.title !== undefined ? String(body.title).trim() : existing.title;
+  const city =
+    body.city !== undefined ? String(body.city).trim() : existing.city;
+
+  if (!title || !city) {
+    res.status(400).json({ error: "Title and city are required." });
+    return;
+  }
+
+  const description =
+    body.description !== undefined
+      ? String(body.description).trim().slice(0, 500)
+      : existing.description;
+
+  const intentMode =
+    body.intentMode !== undefined
+      ? normalizePlanMode(body.intentMode)
+      : existing.intentMode;
+
+  let maxSpots = existing.maxSpots;
+  if (body.maxSpots !== undefined) {
+    const rawMaxSpots = Number(body.maxSpots);
+    if (Number.isFinite(rawMaxSpots)) {
+      maxSpots = Math.min(30, Math.max(2, Math.round(rawMaxSpots)));
+    }
+  }
+
+  let scheduledFor: Date | null = existing.scheduledFor;
+  if (body.scheduledFor !== undefined) {
+    if (typeof body.scheduledFor === "string" && body.scheduledFor.trim()) {
+      const parsedDate = new Date(body.scheduledFor);
+      if (!Number.isNaN(parsedDate.getTime())) {
+        scheduledFor = parsedDate;
+      }
+    } else if (body.scheduledFor === null || body.scheduledFor === "") {
+      scheduledFor = null;
+    }
+  }
+
+  let nextImageUrl: string | null = existing.imageUrl ?? null;
+  const rawImageInput =
+    body.imageUrl !== undefined ? body.imageUrl : body.photoUrl;
+
+  if (rawImageInput !== undefined) {
+    if (rawImageInput === null || String(rawImageInput).trim() === "") {
+      nextImageUrl = null;
+    } else {
+      try {
+        nextImageUrl = await uploadPlanImageIfNeeded(rawImageInput, viewerId);
+      } catch (err) {
+        res.status(502).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : "No se pudo subir la imagen del plan.",
+        });
+        return;
+      }
+    }
+  }
+
+  const [updated] = await db
+    .update(plansTable)
+    .set({
+      title: title.slice(0, 80),
+      description,
+      city: city.slice(0, 80),
+      intentMode,
+      maxSpots,
+      scheduledFor,
+      imageUrl: nextImageUrl,
+      updatedAt: new Date(),
+    })
+    .where(eq(plansTable.id, planId))
+    .returning();
+
+  const members = await db
+    .select({ id: planMembersTable.id })
+    .from(planMembersTable)
+    .where(eq(planMembersTable.planId, planId));
+
+  const membersCount = members.length;
+
+  res.json({
+    plan: {
+      ...updated,
+      imageUrl: updated.imageUrl ?? null,
+      photoUrl: updated.imageUrl ?? null,
+      membersCount,
+      spotsLeft: Math.max(0, updated.maxSpots - membersCount),
+      isJoined: true,
+      isHost: true,
+    },
+  });
+});
+
+// Borrar un plan existente (solo creador)
+router.delete("/plans/:id", requireAuth, async (req, res): Promise<void> => {
+  const viewerId = req.auth!.userId;
+  const planId = String(req.params.id ?? "").trim();
+
+  if (!planId) {
+    res.status(400).json({ error: "Invalid plan id." });
+    return;
+  }
+
+  const [existing] = await db
+    .select()
+    .from(plansTable)
+    .where(eq(plansTable.id, planId))
+    .limit(1);
+
+  if (!existing) {
+    res.status(404).json({ error: "Plan not found." });
+    return;
+  }
+
+  if (existing.creatorId !== viewerId) {
+    res.status(403).json({ error: "Only the plan creator can delete it." });
+    return;
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(planMessagesTable)
+      .where(eq(planMessagesTable.planId, planId));
+    await tx
+      .delete(planMembersTable)
+      .where(eq(planMembersTable.planId, planId));
+    await tx.delete(plansTable).where(eq(plansTable.id, planId));
+  });
+
+  res.json({ deleted: true, planId });
+});
+
 // Unirse a un plan para entrar a su chat grupal
 router.post("/plans/:id/join", requireAuth, async (req, res): Promise<void> => {
   const viewerId = req.auth!.userId;

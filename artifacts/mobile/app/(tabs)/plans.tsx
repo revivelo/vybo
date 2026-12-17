@@ -109,6 +109,13 @@ function getApiBaseUrl(): string {
   return `https://${domain.replace(/\/+$/, '')}`;
 }
 
+function normalizeIntentMode(mode?: string): PlanTagMode {
+  if (mode === 'friendship' || mode === 'dating' || mode === 'open' || mode === 'plans') {
+    return mode;
+  }
+  return 'plans';
+}
+
 function formatPlanSchedule(
   plan: PlanItem,
   locale: 'es' | 'en',
@@ -207,8 +214,9 @@ export default function PlansScreen() {
   const [error, setError] = useState('');
   const [busyPlanId, setBusyPlanId] = useState<string | null>(null);
 
-  // Estado para crear un plan
-  const [createModalOpen, setCreateModalOpen] = useState(false);
+  // Estado para crear o editar un plan
+  const [formModalOpen, setFormModalOpen] = useState(false);
+  const [editingPlan, setEditingPlan] = useState<PlanItem | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [city, setCity] = useState(defaultCity);
@@ -217,7 +225,7 @@ export default function PlansScreen() {
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [intentMode, setIntentMode] = useState<PlanTagMode>('plans');
   const [maxSpots, setMaxSpots] = useState('6');
-  const [creating, setCreating] = useState(false);
+  const [savingPlan, setSavingPlan] = useState(false);
 
   // Estado para chat grupal del plan
   const [activeChatPlan, setActiveChatPlan] = useState<PlanItem | null>(null);
@@ -258,6 +266,12 @@ export default function PlansScreen() {
       return payload;
     },
     [apiBase, getToken],
+  );
+
+  const isPlanHost = useCallback(
+    (plan: PlanItem) =>
+      Boolean(plan.isHost || (user?.id && plan.host?.id === user.id)),
+    [user?.id],
   );
 
   const filterPlansByTab = useCallback(
@@ -314,6 +328,39 @@ export default function PlansScreen() {
       void loadPlans(false);
     }, [loadPlans]),
   );
+
+  const resetForm = () => {
+    setEditingPlan(null);
+    setTitle('');
+    setDescription('');
+    setCity(defaultCity);
+    setDayText(locale === 'es' ? 'Hoy' : 'Today');
+    setTimeText('18:30');
+    setImageUri(null);
+    setIntentMode('plans');
+    setMaxSpots('6');
+  };
+
+  const openCreateModal = () => {
+    resetForm();
+    if (!city && defaultCity) {
+      setCity(defaultCity);
+    }
+    setFormModalOpen(true);
+  };
+
+  const openEditModal = (plan: PlanItem) => {
+    setEditingPlan(plan);
+    setTitle(plan.title || '');
+    setDescription(plan.description || '');
+    setCity(plan.city || defaultCity);
+    setDayText(plan.dayLabel || (locale === 'es' ? 'Hoy' : 'Today'));
+    setTimeText(plan.timeLabel || '18:30');
+    setImageUri(plan.imageUrl || plan.photoUrl || null);
+    setIntentMode(normalizeIntentMode(plan.intentMode));
+    setMaxSpots(String(plan.maxSpots || 6));
+    setFormModalOpen(true);
+  };
 
   const handlePickImage = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -389,7 +436,7 @@ export default function PlansScreen() {
   };
 
   const handleJoinAndOpenChat = async (plan: PlanItem) => {
-    if (plan.isJoined || plan.isHost) {
+    if (plan.isJoined || isPlanHost(plan)) {
       await openGroupChat(plan);
       return;
     }
@@ -417,7 +464,7 @@ export default function PlansScreen() {
     }
   };
 
-  const handleCreatePlan = async () => {
+  const handleSavePlan = async () => {
     const safeTitle = title.trim();
     const safeCity = (city || defaultCity).trim();
     const safeDesc = description.trim();
@@ -436,35 +483,38 @@ export default function PlansScreen() {
     }
 
     const scheduledFor = buildScheduledIso(safeDay, safeTime);
+    const isEditing = Boolean(editingPlan);
 
-    setCreating(true);
+    setSavingPlan(true);
     try {
-      const created = await apiRequest<{ plan: PlanItem }>('/api/plans', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: safeTitle,
-          description: safeDesc,
-          city: safeCity,
-          intentMode,
-          maxSpots: parsedSpots,
-          scheduledFor,
-          dayLabel: safeDay || undefined,
-          timeLabel: safeTime || undefined,
-          imageUrl: imageUri || undefined,
-          photoUrl: imageUri || undefined,
-        }),
-      });
+      const payload = {
+        title: safeTitle,
+        description: safeDesc,
+        city: safeCity,
+        intentMode,
+        maxSpots: parsedSpots,
+        scheduledFor,
+        dayLabel: safeDay || undefined,
+        timeLabel: safeTime || undefined,
+        imageUrl: imageUri ?? null,
+        photoUrl: imageUri ?? null,
+      };
 
-      setTitle('');
-      setDescription('');
-      setDayText(locale === 'es' ? 'Hoy' : 'Today');
-      setTimeText('18:30');
-      setImageUri(null);
-      setMaxSpots('6');
-      setCreateModalOpen(false);
+      const created = isEditing && editingPlan
+        ? await apiRequest<{ plan?: PlanItem }>(`/api/plans/${editingPlan.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+          })
+        : await apiRequest<{ plan?: PlanItem }>('/api/plans', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+
+      setFormModalOpen(false);
+      resetForm();
       await loadPlans(false);
 
-      if (created?.plan) {
+      if (!isEditing && created?.plan) {
         await openGroupChat({
           ...created.plan,
           host: {
@@ -479,8 +529,49 @@ export default function PlansScreen() {
         err instanceof Error ? err.message : t('actionFailed'),
       );
     } finally {
-      setCreating(false);
+      setSavingPlan(false);
     }
+  };
+
+  const handleDeletePlan = (plan: PlanItem) => {
+    Alert.alert(
+      locale === 'es' ? 'Borrar plan' : 'Delete plan',
+      locale === 'es'
+        ? `¿Seguro que quieres borrar "${plan.title}"? Esta acción no se puede deshacer.`
+        : `Are you sure you want to delete "${plan.title}"? This action cannot be undone.`,
+      [
+        {
+          text: locale === 'es' ? 'Cancelar' : 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: locale === 'es' ? 'Borrar' : 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setBusyPlanId(plan.id);
+              try {
+                await apiRequest<{ deleted?: boolean }>(`/api/plans/${plan.id}`, {
+                  method: 'DELETE',
+                });
+                setPlans((prev) => prev.filter((item) => item.id !== plan.id));
+                if (activeChatPlan?.id === plan.id) {
+                  setActiveChatPlan(null);
+                }
+                await loadPlans(false);
+              } catch (err) {
+                Alert.alert(
+                  t('unavailableTitle'),
+                  err instanceof Error ? err.message : t('actionFailed'),
+                );
+              } finally {
+                setBusyPlanId(null);
+              }
+            })();
+          },
+        },
+      ],
+    );
   };
 
   const handleSendMessage = async () => {
@@ -538,7 +629,12 @@ export default function PlansScreen() {
   };
 
   return (
-    <AppScreen scroll tabbed contentStyle={styles.content}>
+    <AppScreen
+      scroll
+      tabbed
+      style={styles.screenRoot}
+      contentStyle={styles.content}
+    >
       {/* Cabecera compacta con botón + arriba a la derecha */}
       <View style={styles.header}>
         <View style={styles.heading}>
@@ -556,10 +652,7 @@ export default function PlansScreen() {
             testID="plans-refresh"
           />
           <Pressable
-            onPress={() => {
-              if (!city && defaultCity) setCity(defaultCity);
-              setCreateModalOpen(true);
-            }}
+            onPress={openCreateModal}
             accessibilityRole="button"
             accessibilityLabel={locale === 'es' ? 'Crear plan' : 'Create plan'}
             testID="plans-open-create"
@@ -650,7 +743,8 @@ export default function PlansScreen() {
       {/* Tarjetas horizontales de planes */}
       {plans.map((plan) => {
         const isBusy = busyPlanId === plan.id;
-        const canJoin = plan.isJoined || plan.isHost || plan.spotsLeft > 0;
+        const canManage = isPlanHost(plan);
+        const canJoin = plan.isJoined || canManage || plan.spotsLeft > 0;
         const planImage = getPlanImage(plan);
         const avatars = getPlanAvatars(plan);
         const extraCount = Math.max(0, plan.membersCount - avatars.length);
@@ -685,7 +779,7 @@ export default function PlansScreen() {
                 <View style={styles.planImagePlaceholder}>
                   <Feather
                     name="calendar"
-                    size={26}
+                    size={24}
                     color={colors.mutedForeground}
                   />
                 </View>
@@ -695,6 +789,55 @@ export default function PlansScreen() {
             {/* Columna derecha: Detalles y acción */}
             <View style={styles.planBody}>
               <View style={styles.planTopRow}>
+                {canManage ? (
+                  <View style={styles.hostActionsRow}>
+                    <Pressable
+                      disabled={isBusy}
+                      onPress={() => openEditModal(plan)}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        locale === 'es' ? 'Editar plan' : 'Edit plan'
+                      }
+                      testID={`plan-edit-${plan.id}`}
+                      style={[
+                        styles.miniActionBtn,
+                        {
+                          backgroundColor: colors.background,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <Feather
+                        name="edit-2"
+                        size={12}
+                        color={colors.foreground}
+                      />
+                    </Pressable>
+                    <Pressable
+                      disabled={isBusy}
+                      onPress={() => handleDeletePlan(plan)}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        locale === 'es' ? 'Borrar plan' : 'Delete plan'
+                      }
+                      testID={`plan-delete-${plan.id}`}
+                      style={[
+                        styles.miniActionBtn,
+                        {
+                          backgroundColor: colors.background,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <Feather
+                        name="trash-2"
+                        size={12}
+                        color={colors.destructive ?? '#EF4444'}
+                      />
+                    </Pressable>
+                  </View>
+                ) : null}
+
                 <View
                   style={[
                     styles.modeBadge,
@@ -802,7 +945,7 @@ export default function PlansScreen() {
                         },
                       ]}
                     >
-                      {plan.isJoined || plan.isHost
+                      {plan.isJoined || canManage
                         ? locale === 'es'
                           ? 'Chat'
                           : 'Chat'
@@ -822,12 +965,15 @@ export default function PlansScreen() {
         );
       })}
 
-      {/* Modal: Crear Plan (con imagen, día y hora) */}
+      {/* Modal: Crear o Editar Plan */}
       <Modal
-        visible={createModalOpen}
+        visible={formModalOpen}
         animationType="slide"
         presentationStyle="pageSheet"
-        onRequestClose={() => setCreateModalOpen(false)}
+        onRequestClose={() => {
+          setFormModalOpen(false);
+          resetForm();
+        }}
       >
         <View
           style={[
@@ -837,12 +983,21 @@ export default function PlansScreen() {
         >
           <View style={styles.modalHeader}>
             <Text style={[styles.modalTitle, { color: colors.foreground }]}>
-              {locale === 'es' ? 'Nuevo plan' : 'New plan'}
+              {editingPlan
+                ? locale === 'es'
+                  ? 'Editar plan'
+                  : 'Edit plan'
+                : locale === 'es'
+                  ? 'Nuevo plan'
+                  : 'New plan'}
             </Text>
             <IconAction
               icon="x"
               label={locale === 'es' ? 'Cerrar' : 'Close'}
-              onPress={() => setCreateModalOpen(false)}
+              onPress={() => {
+                setFormModalOpen(false);
+                resetForm();
+              }}
             />
           </View>
 
@@ -980,12 +1135,16 @@ export default function PlansScreen() {
 
             <AppButton
               label={
-                locale === 'es'
-                  ? 'Publicar plan y abrir chat'
-                  : 'Publish plan & open chat'
+                editingPlan
+                  ? locale === 'es'
+                    ? 'Guardar cambios'
+                    : 'Save changes'
+                  : locale === 'es'
+                    ? 'Publicar plan y abrir chat'
+                    : 'Publish plan & open chat'
               }
-              loading={creating}
-              onPress={() => void handleCreatePlan()}
+              loading={savingPlan}
+              onPress={() => void handleSavePlan()}
             />
           </ScrollView>
         </View>
@@ -1144,7 +1303,8 @@ export default function PlansScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 14, gap: 14, paddingBottom: 32 },
+  screenRoot: { flex: 1 },
+  content: { flexGrow: 1, paddingTop: 14, gap: 12, paddingBottom: 108 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   heading: { flex: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -1161,19 +1321,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 18,
     paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingVertical: 8,
   },
   tabText: { fontSize: 13, fontWeight: '700' },
   loaderBox: { paddingVertical: 32, alignItems: 'center' },
   planCard: {
     flexDirection: 'row',
+    alignItems: 'stretch',
     borderWidth: 1,
-    borderRadius: 20,
+    borderRadius: 18,
     overflow: 'hidden',
   },
   planMedia: {
-    width: 128,
-    minHeight: 164,
+    width: 112,
+    minHeight: 124,
   },
   planImage: {
     width: '100%',
@@ -1186,14 +1347,30 @@ const styles = StyleSheet.create({
   },
   planBody: {
     flex: 1,
-    padding: 12,
-    gap: 6,
-    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 5,
+    justifyContent: 'flex-start',
   },
   planTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
+    gap: 6,
+  },
+  hostActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginRight: 'auto',
+  },
+  miniActionBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modeBadge: {
     flexDirection: 'row',
@@ -1201,10 +1378,10 @@ const styles = StyleSheet.create({
     gap: 5,
     borderRadius: 12,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 3,
   },
   modeBadgeText: { fontSize: 11, fontWeight: '700' },
-  planTitle: { fontSize: 17, fontWeight: '700', lineHeight: 21 },
+  planTitle: { fontSize: 16, fontWeight: '700', lineHeight: 20 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   metaText: { fontSize: 12, flex: 1 },
   planBottomRow: {
@@ -1212,6 +1389,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    marginTop: 'auto',
     paddingTop: 4,
   },
   avatarsRow: {
@@ -1232,8 +1410,8 @@ const styles = StyleSheet.create({
   joinPill: {
     borderRadius: 16,
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    minWidth: 82,
+    paddingVertical: 7,
+    minWidth: 80,
     alignItems: 'center',
     justifyContent: 'center',
   },
