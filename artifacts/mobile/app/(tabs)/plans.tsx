@@ -1328,13 +1328,14 @@ const styles = StyleSheet.create({
   planCard: {
     flexDirection: 'row',
     alignItems: 'stretch',
+    minHeight: 176,
     borderWidth: 1,
     borderRadius: 18,
     overflow: 'hidden',
   },
   planMedia: {
     width: 112,
-    minHeight: 124,
+    height: 176,
   },
   planImage: {
     width: '100%',
