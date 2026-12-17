@@ -673,6 +673,7 @@ export default function PlansScreen() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.tabsScroll}
         contentContainerStyle={styles.tabsBar}
       >
         {PLAN_TABS.map((tab) => {
@@ -1316,14 +1317,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabsBar: { gap: 8, paddingVertical: 2 },
+  tabsScroll: { flexGrow: 0 },
+  tabsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingBottom: 10,
+  },
   tabPill: {
     borderWidth: 1,
-    borderRadius: 18,
-    paddingHorizontal: 16,
+    borderRadius: 999,
+    paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  tabText: { fontSize: 13, fontWeight: '700' },
+  tabText: { fontSize: 13, fontWeight: '600' },
   loaderBox: { paddingVertical: 32, alignItems: 'center' },
   planCard: {
     flexDirection: 'row',
