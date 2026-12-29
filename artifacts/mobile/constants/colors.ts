@@ -15,87 +15,104 @@
 const colors = {
   light: {
     // Legacy aliases (kept for backward compatibility)
-    text: '#102B3A',
-    tint: '#087F83',
+    text: '#0B2330',
+    tint: '#239F94',
 
     // Core surfaces
-    background: '#F3F7F6',
-    foreground: '#102B3A',
+    background: '#F1F5F9',
+    foreground: '#0B2330',
 
     // Cards / elevated surfaces
-    card: '#FCFEFD',
-    cardForeground: '#102B3A',
+    card: '#FFFFFF',
+    cardForeground: '#0B2330',
 
     // Primary action color (buttons, links, active states)
-    primary: '#087F83',
+    primary: '#239F94',
     primaryForeground: '#FFFFFF',
 
     // Secondary / less-emphasis interactive surfaces
-    secondary: '#DCEFED',
-    secondaryForeground: '#16434B',
+    secondary: '#E2ECEF',
+    secondaryForeground: '#0B2330',
 
     // Muted / subdued elements (dividers, timestamps, placeholders)
-    muted: '#E9F0EF',
-    mutedForeground: '#60777C',
+    muted: '#E6EFF2',
+    mutedForeground: '#4E6B7A',
 
     // Accent highlights (badges, selected items, focus rings)
-    accent: '#B7E8E1',
-    accentForeground: '#16434B',
+    accent: '#7655D6',
+    accentForeground: '#FFFFFF',
 
     // Destructive actions (delete, error states)
-    destructive: '#C84E61',
+    destructive: '#FF647C',
     destructiveForeground: '#FFFFFF',
 
     // Borders and input outlines
-    border: '#D6E3E1',
-    input: '#D6E3E1',
-    success: '#087F83',
-    warning: '#A96514',
-    overlay: 'rgba(12, 13, 18, 0.52)',
-    heroScrim: 'rgba(5, 29, 42, 0.72)',
-    welcomeText: '#F3F8F7',
-    welcomeMuted: '#D2E0E2',
-    welcomeAccent: '#43D5C4',
-    welcomeSwitch: 'rgba(5, 29, 42, 0.58)',
-    welcomeSwitchSelected: '#F3F8F7',
-    welcomeSwitchText: '#102B3A',
-    welcomeBorder: 'rgba(255, 255, 255, 0.14)',
-    navigation: '#0B2432',
-    navigationText: '#D5E2E2',
+    border: '#C8D8DF',
+    input: '#C8D8DF',
+    success: '#22A86B',
+    warning: '#C47A1A',
+    overlay: 'rgba(11, 35, 48, 0.52)',
+    heroScrim: 'rgba(11, 35, 48, 0.72)',
+    welcomeText: '#F1F5F9',
+    welcomeMuted: '#A9BBC5',
+    welcomeAccent: '#35C6B4',
+    welcomeSwitch: 'rgba(11, 35, 48, 0.58)',
+    welcomeSwitchSelected: '#F1F5F9',
+    welcomeSwitchText: '#0B2330',
+    welcomeBorder: 'rgba(255, 255, 255, 0.16)',
+    navigation: '#0B2330',
+    navigationText: '#F1F5F9',
   },
 
   dark: {
-    text: '#EAF4F2',
-    tint: '#42D1C2',
-    background: '#0B2230',
-    foreground: '#EAF4F2',
-    card: '#123140',
-    cardForeground: '#EAF4F2',
-    primary: '#36C8B9',
-    primaryForeground: '#07252F',
-    secondary: '#1A3E4B',
-    secondaryForeground: '#DDEDEB',
-    muted: '#173541',
-    mutedForeground: '#A4BEC2',
-    accent: '#24515B',
-    accentForeground: '#E1F5F1',
-    destructive: '#F07B83',
-    destructiveForeground: '#251217',
-    border: '#294754',
-    input: '#315260',
-    success: '#51D6C8',
+    // Legacy aliases (kept for backward compatibility)
+    text: '#F1F5F9',
+    tint: '#35C6B4',
+
+    // Core surfaces
+    background: '#0B2330',
+    foreground: '#F1F5F9',
+
+    // Cards / elevated surfaces
+    card: '#123542',
+    cardForeground: '#F1F5F9',
+
+    // Primary action color (buttons, links, active states)
+    primary: '#35C6B4',
+    primaryForeground: '#0B2330',
+
+    // Secondary / less-emphasis interactive surfaces
+    secondary: '#123542',
+    secondaryForeground: '#F1F5F9',
+
+    // Muted / subdued elements (dividers, timestamps, placeholders)
+    muted: '#123542',
+    mutedForeground: '#A9BBC5',
+
+    // Accent highlights (badges, selected items, focus rings)
+    accent: '#A78BFA',
+    accentForeground: '#0B2330',
+
+    // Destructive actions (delete, error states)
+    destructive: '#FF647C',
+    destructiveForeground: '#0B2330',
+
+    // Borders and input outlines
+    border: '#28505E',
+    input: '#28505E',
+    success: '#39D98A',
     warning: '#F0B765',
-    overlay: 'rgba(0, 0, 0, 0.62)',
-    heroScrim: 'rgba(5, 26, 38, 0.76)',
-    welcomeText: '#F3F8F7',
-    welcomeMuted: '#C7D9DD',
-    welcomeAccent: '#51D6C8',
-    welcomeSwitch: 'rgba(5, 26, 38, 0.58)',
-    welcomeSwitchSelected: '#F3F8F7',
-    welcomeSwitchText: '#102B3A',
+    overlay: 'rgba(11, 35, 48, 0.68)',
+    heroScrim: 'rgba(11, 35, 48, 0.78)',
+    welcomeText: '#F1F5F9',
+    welcomeMuted: '#A9BBC5',
+    welcomeAccent: '#35C6B4',
+    welcomeSwitch: 'rgba(11, 35, 48, 0.65)',
+    welcomeSwitchSelected: '#F1F5F9',
+    welcomeSwitchText: '#0B2330',
     welcomeBorder: 'rgba(255, 255, 255, 0.14)',
-    navigation: '#091D2A',
-    navigationText: '#C7D9DD',
+    navigation: '#0B2330',
+    navigationText: '#F1F5F9',
   },
 
   // Border radius (in px). Sync from the sibling web artifact's --radius

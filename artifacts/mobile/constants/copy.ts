@@ -2,7 +2,7 @@ export type Locale = 'es' | 'en';
 
 export const copy = {
   es: {
-    brand: 'VÍNCULO',
+    brand: 'Vybo',
     tagline: 'Personas reales. Conexiones reales.',
     welcomeEyebrow: 'UNA FORMA MÁS CLARA DE CONOCER',
     welcomeTitle: 'La confianza va primero.',
@@ -13,7 +13,7 @@ export const copy = {
     signIn: 'Ya tengo una cuenta',
     backendMissingTitle: 'El API todavía no está conectado',
     backendMissingBody:
-      'La cuenta y los datos reales se activarán cuando el servidor de Vínculo esté disponible.',
+      'La cuenta y los datos reales se activarán cuando el servidor de Vybo esté disponible.',
     back: 'Volver',
     cancel: 'Cancelar',
     email: 'Correo electrónico',
@@ -40,7 +40,7 @@ export const copy = {
     formRequired: 'Completa todos los campos obligatorios.',
     invalidEmail: 'Escribe un correo electrónico válido.',
     invalidBirthDate: 'Usa el formato AAAA-MM-DD.',
-    underage: 'Vínculo es solo para personas mayores de 18 años.',
+    underage: 'Vybo es solo para personas mayores de 18 años.',
     passwordShort: 'La contraseña debe tener al menos 10 caracteres.',
     passwordMismatch: 'Las contraseñas no coinciden.',
     consentRequired: 'Debes confirmar que tienes 18 años y aceptar las condiciones.',
@@ -136,7 +136,7 @@ export const copy = {
     safetyTip3Body:
       'Puedes dejar de hablar, bloquear o reportar una cuenta cuando lo necesites.',
     safetyDisclaimer:
-      'Vínculo no es un servicio de emergencias. Si estás en peligro inmediato, contacta con los servicios locales de emergencia.',
+      'Vybo no es un servicio de emergencias. Si estás en peligro inmediato, contacta con los servicios locales de emergencia.',
     unavailableTitle: 'Aún no está disponible',
     unavailableBody:
       'Esta función se activará cuando el backend y los controles de seguridad estén configurados.',
@@ -149,7 +149,7 @@ export const copy = {
     realPerson: 'Persona real',
   },
   en: {
-    brand: 'VÍNCULO',
+    brand: 'Vybo',
     tagline: 'Real people. Real connections.',
     welcomeEyebrow: 'A CLEARER WAY TO MEET',
     welcomeTitle: 'Trust comes first.',
@@ -160,7 +160,7 @@ export const copy = {
     signIn: 'I already have an account',
     backendMissingTitle: 'The API is not connected yet',
     backendMissingBody:
-      'Real accounts and data will be enabled when Vínculo’s server is available.',
+      'Real accounts and data will be enabled when Vybo’s server is available.',
     back: 'Back',
     cancel: 'Cancel',
     email: 'Email address',
@@ -187,7 +187,7 @@ export const copy = {
     formRequired: 'Complete all required fields.',
     invalidEmail: 'Enter a valid email address.',
     invalidBirthDate: 'Use the YYYY-MM-DD format.',
-    underage: 'Vínculo is only for people aged 18 and over.',
+    underage: 'Vybo is only for people aged 18 and over.',
     passwordShort: 'Your password must be at least 10 characters.',
     passwordMismatch: 'The passwords do not match.',
     consentRequired: 'Confirm that you are 18 and accept the terms.',
@@ -282,7 +282,7 @@ export const copy = {
     safetyTip3Body:
       'You can stop a conversation, block, or report an account whenever you need to.',
     safetyDisclaimer:
-      'Vínculo is not an emergency service. If you are in immediate danger, contact local emergency services.',
+      'Vybo is not an emergency service. If you are in immediate danger, contact local emergency services.',
     unavailableTitle: 'Not available yet',
     unavailableBody:
       'This feature will be enabled once the backend and safety controls are configured.',

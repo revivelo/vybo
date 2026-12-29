@@ -174,7 +174,6 @@ export default function DiscoverScreen() {
       <View style={styles.header}>
         <View style={styles.heading}>
           <Text style={[styles.eyebrow, { color: colors.primary }]}>
-            SEVEN / 01 · {locale.toUpperCase()}
           </Text>
           <PageTitle title={t('discover')} subtitle={t('whyRecommended')} />
         </View>
@@ -452,8 +451,8 @@ export default function DiscoverScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingTop: 16, gap: 17 },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  content: { paddingTop: 16, gap: 14 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   heading: { flex: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   eyebrow: {
@@ -476,7 +475,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  loading: { minHeight: 330, alignItems: 'center', justifyContent: 'center' },
+  loading: { minHeight: 330, alignItems: 'center', justifyContent: 'center', paddingTop: 16, },
   loadingCard: { borderWidth: 1, borderRadius: 24, overflow: 'hidden' },
   skeletonPhoto: { height: 330 },
   skeletonBody: { padding: 18, gap: 12 },
