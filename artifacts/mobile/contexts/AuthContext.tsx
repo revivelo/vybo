@@ -165,6 +165,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           };
           setSession(currentSession);
           await fetchCurrentState(storedAccess);
+        } else if (apiBase) {
+          // Despierta el contenedor de Render en segundo plano antes del login
+          void fetch(`${apiBase}/api/health`, { method: 'GET' }).catch(
+            () => undefined,
+          );
         }
       } finally {
         if (active) {
@@ -178,7 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [fetchCurrentState]);
+  }, [apiBase, fetchCurrentState]);
 
   const setSessionData = useCallback(
     async (
@@ -186,20 +191,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       nextProfile?: AuthProfile | null,
     ) => {
       if (nextSession?.accessToken) {
-        await storeAuthSession({
+        setSession(nextSession);
+
+        if (nextProfile) {
+          setUser(nextProfile);
+          setProfile(nextProfile);
+        }
+
+        const persistPromise = storeAuthSession({
           accessToken: nextSession.accessToken,
           refreshToken: nextSession.refreshToken ?? '',
           accessTokenExpiresAt:
             nextSession.accessTokenExpiresAt ??
             new Date(Date.now() + 60 * 60 * 1000).toISOString(),
         });
-        setSession(nextSession);
 
-        if (nextProfile) {
-          setUser(nextProfile);
-          setProfile(nextProfile);
+        if (!nextProfile) {
+          await Promise.all([
+            persistPromise,
+            fetchCurrentState(nextSession.accessToken),
+          ]);
         } else {
-          await fetchCurrentState(nextSession.accessToken);
+          await persistPromise;
         }
       } else {
         await clearStoredAuthSession();

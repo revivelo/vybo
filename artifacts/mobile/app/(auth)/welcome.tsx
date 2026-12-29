@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  ImageBackground,
+  Image,
   Platform,
   Pressable,
   StyleSheet,
@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { router } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton, Notice } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
@@ -16,8 +17,13 @@ import { useLocale } from '@/contexts/LocaleContext';
 import { useColors } from '@/hooks/useColors';
 import type { Locale } from '@/constants/copy';
 
-const welcomeArtwork = require('@/assets/images/connection-artwork.png');
-const brandIcon = require('@/assets/images/icon.png');
+const welcomeBackground = require('@/assets/images/welcome-bg.png');
+
+const PILLARS = [
+  { key: 'friends', es: 'Amigos', en: 'Friends', icon: 'users' as const },
+  { key: 'plans', es: 'Planes', en: 'Plans', icon: 'calendar' as const },
+  { key: 'dates', es: 'Citas', en: 'Dates', icon: 'heart' as const },
+] as const;
 
 export default function WelcomeScreen() {
   const colors = useColors();
@@ -32,141 +38,127 @@ export default function WelcomeScreen() {
   const switchLocale = (nextLocale: Locale) => setLocale(nextLocale);
 
   return (
-    <ImageBackground
-      source={welcomeArtwork}
-      resizeMode="cover"
-      style={styles.background}
-    >
+    <View style={styles.screen}>
       <StatusBar style="light" />
-      <View
-        style={[
-          StyleSheet.absoluteFill,
-          { backgroundColor: colors.heroScrim },
-        ]}
-      />
+
       <View
         style={[
           styles.content,
           {
-            paddingTop: topInset + 18,
-            paddingBottom: bottomInset + 18,
-            backgroundColor: colors.heroScrim,
+            paddingTop: topInset + 12,
+            paddingBottom: bottomInset + 22,
           },
         ]}
       >
         <View style={styles.topRow}>
-          <View style={styles.brandGroup}>
-            <ImageBackground source={brandIcon} style={styles.brandIcon} />
-            <Text style={[styles.brand, { color: colors.welcomeText }]}>
-              {t('brand')}
-            </Text>
-          </View>
           <View style={styles.localeSwitch}>
-            {(['es', 'en'] as const).map((choice) => (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  choice === 'es' ? t('languageSpanish') : t('languageEnglish')
-                }
-                accessibilityState={{ selected: locale === choice }}
-                key={choice}
-                onPress={() => switchLocale(choice)}
-                style={[
-                  styles.localeButton,
-                  { backgroundColor: colors.welcomeSwitch },
-                  locale === choice && {
-                    backgroundColor: colors.welcomeSwitchSelected,
-                    borderColor: colors.welcomeBorder,
-                  },
-                ]}
-                testID={`locale-${choice}`}
-              >
-                <Text
+            {(['es', 'en'] as const).map((choice) => {
+              const selected = locale === choice;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    choice === 'es'
+                      ? t('languageSpanish')
+                      : t('languageEnglish')
+                  }
+                  accessibilityState={{ selected }}
+                  key={choice}
+                  onPress={() => switchLocale(choice)}
                   style={[
-                    styles.localeText,
-                    { color: colors.welcomeMuted },
-                    locale === choice && styles.localeTextSelected,
-                    locale === choice && {
-                      color: colors.welcomeSwitchText,
-                    },
+                    styles.localeButton,
+                    selected && { backgroundColor: colors.primary },
                   ]}
+                  testID={`locale-${choice}`}
                 >
-                  {choice.toUpperCase()}
-                </Text>
-              </Pressable>
-            ))}
+                  <Text
+                    style={[
+                      styles.localeText,
+                      { color: selected ? '#06131A' : colors.welcomeMuted },
+                      selected && styles.localeTextSelected,
+                    ]}
+                  >
+                    {choice.toUpperCase()}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
 
-        <View style={styles.hero}>
-          <Text style={[styles.eyebrow, { color: colors.welcomeAccent }]}>
-            {t('welcomeEyebrow')}
-          </Text>
+        {/* Imagen centrada con aire arriba y abajo */}
+        <View style={styles.artworkWrap}>
+          <Image
+            source={welcomeBackground}
+            resizeMode="contain"
+            style={styles.heroImage}
+          />
+        </View>
+
+        <View style={styles.bottomGroup}>
           <Text style={[styles.title, { color: colors.welcomeText }]}>
             {t('welcomeTitle')}
           </Text>
-          <Text style={[styles.body, { color: colors.welcomeMuted }]}>
-            {t('welcomeBody')}
-          </Text>
-          <View style={styles.promise}>
-            <View style={[styles.promiseRule, { backgroundColor: colors.primary }]} />
-            <Text style={[styles.promiseText, { color: colors.welcomeText }]}>
-              {t('trustPromise')}
-            </Text>
+
+          <View style={styles.pillarsRow}>
+            {PILLARS.map((pillar) => (
+              <View key={pillar.key} style={styles.pillarCard}>
+                <Feather name={pillar.icon} size={18} color={colors.primary} />
+                <Text
+                  style={[styles.pillarLabel, { color: colors.welcomeText }]}
+                >
+                  {locale === 'es' ? pillar.es : pillar.en}
+                </Text>
+              </View>
+            ))}
+          </View>
+
+          <View style={styles.actions}>
+            {!configured ? (
+              <Notice
+                title={t('backendMissingTitle')}
+                message={t('backendMissingBody')}
+                tone="warning"
+              />
+            ) : null}
+            <AppButton
+              label={t('createAccount')}
+              onPress={() => router.push('/(auth)/create-account')}
+              testID="welcome-create-account"
+            />
+            <AppButton
+              label={t('signIn')}
+              onPress={() => router.push('/(auth)/sign-in')}
+              variant="ghost"
+              testID="welcome-sign-in"
+            />
           </View>
         </View>
-
-        <View style={styles.actions}>
-          {!configured ? (
-            <Notice
-              title={t('backendMissingTitle')}
-              message={t('backendMissingBody')}
-              tone="warning"
-            />
-          ) : null}
-          <AppButton
-            label={t('createAccount')}
-            onPress={() => router.push('/(auth)/create-account')}
-            testID="welcome-create-account"
-          />
-          <AppButton
-            label={t('signIn')}
-            onPress={() => router.push('/(auth)/sign-in')}
-            variant="ghost"
-            testID="welcome-sign-in"
-          />
-          <Text style={[styles.footer, { color: colors.welcomeMuted }]}>
-            {t('tagline')}
-          </Text>
-        </View>
       </View>
-    </ImageBackground>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  background: { flex: 1 },
+  screen: {
+    flex: 1,
+    backgroundColor: '#060C18',
+  },
   content: {
     flex: 1,
-    paddingHorizontal: 23,
+    paddingHorizontal: 24,
     justifyContent: 'space-between',
   },
-  brandGroup: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  brandIcon: { width: 27, height: 27, borderRadius: 9, overflow: 'hidden' },
   topRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
     alignItems: 'center',
-  },
-  brand: {
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: 2.6,
   },
   localeSwitch: {
     flexDirection: 'row',
     borderRadius: 16,
     padding: 3,
+    backgroundColor: 'rgba(10, 22, 36, 0.72)',
   },
   localeButton: {
     minWidth: 40,
@@ -177,28 +169,49 @@ const styles = StyleSheet.create({
   },
   localeText: { fontSize: 11, fontWeight: '700' },
   localeTextSelected: { fontWeight: '800' },
-  hero: { gap: 15, paddingVertical: 26 },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.7,
+  artworkWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+  },
+  heroImage: {
+    width: '100%',
+    height: '100%',
+    maxHeight: 360,
+  },
+  bottomGroup: {
+    gap: 18,
   },
   title: {
-    fontSize: 49,
-    lineHeight: 55,
+    fontSize: 32,
+    lineHeight: 38,
     fontWeight: '700',
-    letterSpacing: -1.4,
-    maxWidth: 350,
+    letterSpacing: -0.6,
+    textAlign: 'center',
     fontFamily: 'Georgia',
   },
-  body: { fontSize: 16, lineHeight: 24, maxWidth: 320 },
-  promise: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 },
-  promiseRule: { width: 28, height: 2 },
-  promiseText: { fontSize: 13, fontWeight: '600' },
-  actions: { gap: 11, paddingBottom: 4 },
-  footer: {
-    textAlign: 'center',
+  pillarsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  pillarCard: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(12, 26, 42, 0.78)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  pillarLabel: {
     fontSize: 12,
-    marginTop: 6,
+    fontWeight: '700',
+  },
+  actions: {
+    gap: 8,
   },
 });

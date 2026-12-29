@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
   Platform,
@@ -16,21 +16,49 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useColors } from '@/hooks/useColors';
 
+const COLD_START_HINT_MS = 2500;
+
 export default function SignInScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { configured, signIn } = useAuth();
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showWakeHint, setShowWakeHint] = useState(false);
+  const wakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const topInset =
     Platform.OS === 'web' ? Math.max(insets.top, 67) : insets.top;
   const bottomInset =
     Platform.OS === 'web' ? Math.max(insets.bottom, 34) : insets.bottom;
 
+  useEffect(() => {
+    if (!isSubmitting) {
+      if (wakeTimerRef.current) {
+        clearTimeout(wakeTimerRef.current);
+        wakeTimerRef.current = null;
+      }
+      setShowWakeHint(false);
+      return;
+    }
+
+    wakeTimerRef.current = setTimeout(() => {
+      setShowWakeHint(true);
+    }, COLD_START_HINT_MS);
+
+    return () => {
+      if (wakeTimerRef.current) {
+        clearTimeout(wakeTimerRef.current);
+        wakeTimerRef.current = null;
+      }
+    };
+  }, [isSubmitting]);
+
   const handleSignIn = async () => {
+    if (isSubmitting) return;
     Keyboard.dismiss();
     setError('');
     if (!configured) {
@@ -52,6 +80,13 @@ export default function SignInScreen() {
       setIsSubmitting(false);
     }
   };
+
+  const wakeTitle =
+    locale === 'es' ? 'Despertando servidor' : 'Waking up server';
+  const wakeMessage =
+    locale === 'es'
+      ? 'El backend estaba en reposo. En unos segundos entramos.'
+      : 'The backend was sleeping. Entering in a few seconds.';
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -91,6 +126,9 @@ export default function SignInScreen() {
         {error ? (
           <Notice title={t('unavailableTitle')} message={error} tone="danger" />
         ) : null}
+        {showWakeHint && !error ? (
+          <Notice title={wakeTitle} message={wakeMessage} tone="warning" />
+        ) : null}
 
         <View style={styles.form}>
           <Field
@@ -120,6 +158,7 @@ export default function SignInScreen() {
             label={t('signInAction')}
             onPress={() => void handleSignIn()}
             loading={isSubmitting}
+            disabled={isSubmitting}
             testID="sign-in-submit"
           />
         </View>
@@ -156,7 +195,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 4,
   },
-  title: { fontSize: 33, lineHeight: 39, fontWeight: '700', letterSpacing: -0.8, fontFamily: 'Georgia' },
+  title: {
+    fontSize: 33,
+    lineHeight: 39,
+    fontWeight: '700',
+    letterSpacing: -0.8,
+    fontFamily: 'Georgia',
+  },
   subtitle: { fontSize: 15, lineHeight: 22, maxWidth: 310 },
   form: { gap: 17, marginTop: 4 },
   switchRow: {
