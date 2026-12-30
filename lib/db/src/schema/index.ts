@@ -2,6 +2,7 @@ import { createInsertSchema } from "drizzle-zod";
 import {
   boolean,
   date,
+  doublePrecision,
   index,
   integer,
   pgTable,
@@ -46,6 +47,8 @@ export const usersTable = pgTable(
       .default([]),
     interests: text("interests").array().notNull().default([]),
     city: varchar("city", { length: 80 }),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
     showAge: boolean("show_age").notNull().default(false),
     showCity: boolean("show_city").notNull().default(false),
     onboardingCompleted: boolean("onboarding_completed")
@@ -105,6 +108,8 @@ export const userPreferencesTable = pgTable("vinculo_user_preferences", {
     .references(() => usersTable.id, { onDelete: "cascade" }),
   ageMin: integer("age_min").notNull().default(18),
   ageMax: integer("age_max").notNull().default(99),
+  maxDistanceKm: integer("max_distance_km").notNull().default(50),
+  strictDistance: boolean("strict_distance").notNull().default(false),
   interestedIn: text("interested_in").array().notNull().default([]),
   relationshipIntentions: text("relationship_intentions")
     .array()

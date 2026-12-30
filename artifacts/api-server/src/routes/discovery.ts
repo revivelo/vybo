@@ -302,19 +302,18 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
 
       const distanceKm = getDistanceKm(candidate);
       const cityProx = proximityScore(viewerCity, candidate.city);
-      const isWithinRadius =
-        distanceKm !== null ? distanceKm <= maxDistanceKm : cityProx <= 1;
+      const hasCoordinates = distanceKm !== null;
+      const isWithinRadius = hasCoordinates
+        ? distanceKm <= maxDistanceKm
+        : Boolean(viewerCity) && cityProx === 0;
 
-      if (endedMatchIds.has(candidate.id)) {
-        const isNearbyOrSameCity =
-          distanceKm !== null
-            ? distanceKm <= maxDistanceKm
-            : Boolean(viewerCity) && cityProx <= 1;
-        if (!isNearbyOrSameCity) return false;
+      if (endedMatchIds.has(candidate.id) && !isWithinRadius) {
+        return false;
       }
 
-      if (strictDistance && !isWithinRadius) {
-        return false;
+      if (strictDistance) {
+        if (!hasCoordinates) return false;
+        if (distanceKm > maxDistanceKm) return false;
       }
 
       const age = ageFromBirthDate(candidate.dateOfBirth);
@@ -330,7 +329,7 @@ router.get("/discover", requireAuth, async (req, res): Promise<void> => {
       }
       return true;
     })
-   .sort((a, b) => {
+    .sort((a, b) => {
       const distA = getDistanceKm(a);
       const distB = getDistanceKm(b);
 
