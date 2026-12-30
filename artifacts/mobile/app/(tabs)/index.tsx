@@ -1,7 +1,8 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -57,6 +58,26 @@ export default function DiscoverScreen() {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [matchedPerson, setMatchedPerson] = useState<DiscoveryProfile | null>(
+    null,
+  );
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   const discoverParams = React.useMemo(
     () => ({
       limit: DISCOVER_LIMIT,
@@ -106,7 +127,8 @@ export default function DiscoverScreen() {
     }, [configured, user, queryClient, discoverQueryKey, refetchRecommendations]),
   );
 
-  const decide = async (profileId: string, interested: boolean) => {
+  const decide = async (person: DiscoveryProfile, interested: boolean) => {
+    const profileId = person.id;
     setPendingId(profileId);
     try {
       const effectiveMode = selectedMode === 'all' ? 'friendship' : selectedMode;
@@ -123,7 +145,15 @@ export default function DiscoverScreen() {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
           () => undefined,
         );
-        if (result.matched) Alert.alert(t('matchTitle'), t('matchBody'));
+        if (result.matched) {
+          setMatchedPerson(person);
+        } else {
+          showToast(
+            locale === 'es'
+              ? 'Solicitud de conexión enviada — quedará pendiente hasta que responda'
+              : 'Connection request sent — it will stay pending until they respond',
+          );
+        }
       } else {
         void Haptics.selectionAsync().catch(() => undefined);
       }
@@ -171,10 +201,23 @@ export default function DiscoverScreen() {
 
   return (
     <AppScreen scroll tabbed contentStyle={styles.content}>
+      {toastMessage ? (
+        <View
+          style={[
+            styles.toast,
+            { backgroundColor: colors.card, borderColor: colors.primary },
+          ]}
+        >
+          <Feather name="check-circle" size={16} color={colors.primary} />
+          <Text style={[styles.toastText, { color: colors.foreground }]}>
+            {toastMessage}
+          </Text>
+        </View>
+      ) : null}
+
       <View style={styles.header}>
         <View style={styles.heading}>
-          <Text style={[styles.eyebrow, { color: colors.primary }]}>
-          </Text>
+          <Text style={[styles.eyebrow, { color: colors.primary }]} />
           <PageTitle title={t('discover')} subtitle={t('whyRecommended')} />
         </View>
         <View style={styles.headerActions}>
@@ -399,7 +442,7 @@ export default function DiscoverScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={t('pass')}
                 disabled={pendingId === person.id}
-                onPress={() => void decide(person.id, false)}
+                onPress={() => void decide(person, false)}
                 testID={`discover-pass-${person.id}`}
                 style={({ pressed }) => [
                   styles.actionButton,
@@ -411,13 +454,13 @@ export default function DiscoverScreen() {
                   pressed && styles.pressed,
                 ]}
               >
-                <Feather name="x" size={21} color={colors.mutedForeground} />
+                <Feather name="x" size={20} color={colors.mutedForeground} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('like')}
                 disabled={pendingId === person.id}
-                onPress={() => void decide(person.id, true)}
+                onPress={() => void decide(person, true)}
                 testID={`discover-like-${person.id}`}
                 style={({ pressed }) => [
                   styles.actionButton,
@@ -430,9 +473,10 @@ export default function DiscoverScreen() {
                   <ActivityIndicator color={colors.primaryForeground} />
                 ) : (
                   <Feather
-                    name="heart"
-                    size={21}
+                    name="user-plus"
+                    size={20}
                     color={colors.primaryForeground}
+                    style={styles.connectIcon}
                   />
                 )}
               </Pressable>
@@ -446,12 +490,78 @@ export default function DiscoverScreen() {
           {t('discoverBody')}
         </Text>
       ) : null}
+
+      <Modal
+        visible={Boolean(matchedPerson)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMatchedPerson(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <View
+              style={[
+                styles.modalIconCircle,
+                { backgroundColor: colors.secondary },
+              ]}
+            >
+              <Feather name="user-plus" size={24} color={colors.primary} />
+            </View>
+            <Text style={[styles.modalTitle, { color: colors.foreground }]}>
+              {locale === 'es' ? '¡Nueva conexión!' : 'New connection!'}
+            </Text>
+            <Text
+              style={[styles.modalBody, { color: colors.mutedForeground }]}
+            >
+              {locale === 'es'
+                ? `Tú y ${matchedPerson?.displayName ?? ''} ahora están conectados.`
+                : `You and ${matchedPerson?.displayName ?? ''} are now connected.`}
+            </Text>
+            <View style={styles.modalActions}>
+              <AppButton
+                label={
+                  locale === 'es' ? 'Ir a Conexiones' : 'Go to Connections'
+                }
+                onPress={() => {
+                  setMatchedPerson(null);
+                  router.push('/(tabs)/connections');
+                }}
+              />
+              <AppButton
+                label={locale === 'es' ? 'Seguir explorando' : 'Keep exploring'}
+                variant="secondary"
+                onPress={() => setMatchedPerson(null)}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </AppScreen>
   );
 }
 
 const styles = StyleSheet.create({
   content: { paddingTop: 16, gap: 14 },
+  toast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  toastText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   heading: { flex: 1 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -475,7 +585,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  loading: { minHeight: 330, alignItems: 'center', justifyContent: 'center', paddingTop: 16, },
+  loading: { minHeight: 330, alignItems: 'center', justifyContent: 'center', paddingTop: 16 },
   loadingCard: { borderWidth: 1, borderRadius: 24, overflow: 'hidden' },
   skeletonPhoto: { height: 330 },
   skeletonBody: { padding: 18, gap: 12 },
@@ -550,11 +660,50 @@ const styles = StyleSheet.create({
   },
   passButton: {},
   likeButton: { borderColor: 'transparent' },
+  connectIcon: { marginLeft: 2 },
   pressed: { opacity: 0.75, transform: [{ scale: 0.96 }] },
   footer: {
     fontSize: 12,
     lineHeight: 18,
     textAlign: 'center',
     paddingHorizontal: 12,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  modalCard: {
+    width: '100%',
+    borderWidth: 1,
+    borderRadius: 24,
+    padding: 22,
+    alignItems: 'center',
+    gap: 12,
+  },
+  modalIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalTitle: {
+    fontSize: 21,
+    fontWeight: '700',
+    fontFamily: 'Georgia',
+    textAlign: 'center',
+  },
+  modalBody: {
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  modalActions: {
+    width: '100%',
+    gap: 10,
+    marginTop: 6,
   },
 });
