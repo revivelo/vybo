@@ -3,7 +3,11 @@ import {
   CompleteOnboardingBody as BaseCompleteOnboardingBody,
   CompleteOnboardingResponse as BaseCompleteOnboardingResponse,
   GetConnectionsResponse as BaseGetConnectionsResponse,
+  GetCurrentUserResponse as BaseGetCurrentUserResponse,
   GetProfileResponse as BaseGetProfileResponse,
+  LoginUserResponse as BaseLoginUserResponse,
+  RefreshSessionResponse as BaseRefreshSessionResponse,
+  RegisterUserResponse as BaseRegisterUserResponse,
   UpdateProfileBody as BaseUpdateProfileBody,
   UpdateProfileResponse as BaseUpdateProfileResponse,
 } from "./generated/api";
@@ -24,6 +28,36 @@ const locationResponseFieldsSchema = {
   maxDistanceKm: zod.number().int().optional(),
   strictDistance: zod.boolean().optional(),
 };
+
+const profileObjectSchema = zod.object({}).extend(locationResponseFieldsSchema);
+
+function extendAuthProfileResponse<T extends zod.ZodRawShape>(
+  schema: zod.ZodObject<T>,
+) {
+  const shape = schema.shape as Record<string, zod.ZodTypeAny>;
+  if (!shape.profile || !(shape.profile instanceof zod.ZodObject)) {
+    return schema;
+  }
+  return schema.extend({
+    profile: shape.profile.extend(locationResponseFieldsSchema),
+  });
+}
+
+export const GetCurrentUserResponse = BaseGetCurrentUserResponse.extend(
+  locationResponseFieldsSchema,
+);
+
+export const LoginUserResponse = extendAuthProfileResponse(
+  BaseLoginUserResponse,
+);
+
+export const RegisterUserResponse = extendAuthProfileResponse(
+  BaseRegisterUserResponse,
+);
+
+export const RefreshSessionResponse = extendAuthProfileResponse(
+  BaseRefreshSessionResponse,
+);
 
 export const GetProfileResponse = BaseGetProfileResponse.extend(
   locationResponseFieldsSchema,
@@ -119,3 +153,5 @@ export const DeleteProfilePhotoResponse = zod.object({
   ok: zod.boolean(),
   photos: zod.array(ProfilePhotoSchema),
 });
+
+void profileObjectSchema;

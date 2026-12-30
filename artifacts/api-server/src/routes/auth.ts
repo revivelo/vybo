@@ -29,7 +29,15 @@ import { rateLimitAuth } from "../middlewares/rate-limit";
 
 const router: IRouter = Router();
 
-function publicProfile(user: typeof usersTable.$inferSelect) {
+type UserPreferencesRow = typeof userPreferencesTable.$inferSelect;
+
+function publicProfile(
+  user: typeof usersTable.$inferSelect,
+  preferences?: Pick<
+    UserPreferencesRow,
+    "maxDistanceKm" | "strictDistance"
+  > | null,
+) {
   return {
     id: user.id,
     email: user.email,
@@ -39,12 +47,28 @@ function publicProfile(user: typeof usersTable.$inferSelect) {
     relationshipIntentions: user.relationshipIntentions,
     interests: user.interests,
     city: user.city,
+    latitude: user.latitude ?? null,
+    longitude: user.longitude ?? null,
+    maxDistanceKm: preferences?.maxDistanceKm ?? 50,
+    strictDistance: preferences?.strictDistance ?? false,
     showAge: user.showAge,
     showCity: user.showCity,
     onboardingCompleted: user.onboardingCompleted,
     verificationStatus: user.verificationStatus,
     visibility: user.visibility,
   };
+}
+
+async function getUserPreferences(userId: string) {
+  const [pref] = await db
+    .select({
+      maxDistanceKm: userPreferencesTable.maxDistanceKm,
+      strictDistance: userPreferencesTable.strictDistance,
+    })
+    .from(userPreferencesTable)
+    .where(eq(userPreferencesTable.userId, userId))
+    .limit(1);
+  return pref ?? null;
 }
 
 async function storeIssuedSession(
@@ -65,12 +89,16 @@ async function storeIssuedSession(
 function authResponse(
   user: typeof usersTable.$inferSelect,
   issued: ReturnType<typeof createIssuedSession>,
+  preferences?: Pick<
+    UserPreferencesRow,
+    "maxDistanceKm" | "strictDistance"
+  > | null,
 ) {
   return {
     accessToken: issued.accessToken,
     refreshToken: issued.refreshToken,
     accessTokenExpiresAt: issued.accessTokenExpiresAt,
-    profile: publicProfile(user),
+    profile: publicProfile(user, preferences),
   };
 }
 
@@ -95,7 +123,7 @@ router.post("/auth/register", rateLimitAuth(), async (req, res): Promise<void> =
   const email = input.email.trim().toLowerCase();
   const passwordHash = await hashPassword(input.password);
   try {
-    const user = await db.transaction(async (tx) => {
+    const { user, preferences } = await db.transaction(async (tx) => {
       const [created] = await tx
         .insert(usersTable)
         .values({
@@ -109,12 +137,18 @@ router.post("/auth/register", rateLimitAuth(), async (req, res): Promise<void> =
         .returning();
 
       if (!created) throw new Error("ACCOUNT_CREATE_FAILED");
-      await tx.insert(userPreferencesTable).values({ userId: created.id });
-      return created;
+      const [createdPrefs] = await tx
+        .insert(userPreferencesTable)
+        .values({ userId: created.id })
+        .returning({
+          maxDistanceKm: userPreferencesTable.maxDistanceKm,
+          strictDistance: userPreferencesTable.strictDistance,
+        });
+      return { user: created, preferences: createdPrefs ?? null };
     });
 
     const issued = await storeIssuedSession(user.id);
-    const response = authResponse(user, issued);
+    const response = authResponse(user, issued, preferences);
     res
       .status(201)
       .json(validateResponse(RegisterUserResponse, response));
@@ -154,8 +188,9 @@ router.post("/auth/login", rateLimitAuth(), async (req, res): Promise<void> => {
     return;
   }
 
+  const preferences = await getUserPreferences(user.id);
   const issued = await storeIssuedSession(user.id);
-  const response = authResponse(user, issued);
+  const response = authResponse(user, issued, preferences);
   res.json(validateResponse(LoginUserResponse, response));
 });
 
@@ -227,7 +262,8 @@ router.post("/auth/refresh", rateLimitAuth(30), async (req, res): Promise<void> 
     return;
   }
 
-  const response = authResponse(user, rotated.issued);
+  const preferences = await getUserPreferences(user.id);
+  const response = authResponse(user, rotated.issued, preferences);
   res.json(validateResponse(RefreshSessionResponse, response));
 });
 
@@ -260,7 +296,8 @@ router.get("/auth/me", requireAuth, async (req, res): Promise<void> => {
     res.status(401).json({ error: "Authentication required." });
     return;
   }
-  const response = publicProfile(user);
+  const preferences = await getUserPreferences(user.id);
+  const response = publicProfile(user, preferences);
   res.json(validateResponse(GetCurrentUserResponse, response));
 });
 
