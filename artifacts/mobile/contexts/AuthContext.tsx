@@ -167,7 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await fetchCurrentState(storedAccess);
         } else if (apiBase) {
           // Despierta el contenedor de Render en segundo plano antes del login
-          void fetch(`${apiBase}/api/health`, { method: 'GET' }).catch(
+          void fetch(`${apiBase}/api/healthz`, { method: 'GET' }).catch(
             () => undefined,
           );
         }
