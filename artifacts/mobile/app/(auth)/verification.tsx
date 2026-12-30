@@ -207,7 +207,7 @@ export default function VerificationScreen() {
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : 'No se pudo iniciar SEVEN Real Check.',
+          : 'No se pudo iniciar Vybo Real Check.',
       );
     }
   }, [permission?.granted, requestPermission]);
@@ -320,7 +320,7 @@ export default function VerificationScreen() {
         {step === 'CHALLENGE' && challenge ? (
           <>
             <PageTitle
-              eyebrow="SEVEN Real Check"
+              eyebrow="Vybo Real Check"
               title="Comprobación en directo"
               subtitle={ACTION_INSTRUCTIONS[challenge.action]}
             />
@@ -378,7 +378,7 @@ export default function VerificationScreen() {
             />
 
             <Notice
-              title={errorMessage ? 'No se pudo completar' : 'SEVEN Real Check'}
+              title={errorMessage ? 'No se pudo completar' : 'Vybo Real Check'}
               message={errorMessage ?? defaultStatusMessage}
               tone={
                 errorMessage ||
