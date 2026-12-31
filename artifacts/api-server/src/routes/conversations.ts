@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { Router, type IRouter } from "express";
 import {
   and,
@@ -8,6 +9,7 @@ import {
   isNull,
   or,
 } from "drizzle-orm";
+import { z } from "zod";
 import {
   blocksTable,
   conversationsTable,
@@ -40,6 +42,123 @@ import { validateResponse } from "../lib/response";
 import { requireAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
+
+type CallKind = "VIDEO" | "AUDIO";
+type CallStatus = "RINGING" | "ACCEPTED" | "DECLINED" | "ENDED";
+type SignalKind = "OFFER" | "ANSWER" | "ICE";
+
+interface CallSignalItem {
+  seq: number;
+  senderId: string;
+  kind: SignalKind;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+interface CallSession {
+  callId: string;
+  conversationId: string;
+  callerId: string;
+  calleeId: string;
+  kind: CallKind;
+  status: CallStatus;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number;
+  nextSeq: number;
+  signals: CallSignalItem[];
+}
+
+const CALL_RINGING_TTL_MS = 90_000;
+const CALL_ACTIVE_TTL_MS = 4 * 60 * 60 * 1000;
+const CALL_FINISHED_RETENTION_MS = 30_000;
+const MAX_SIGNALS_PER_CALL = 250;
+
+const callsByConversation = new Map<string, CallSession>();
+
+const StartCallBody = z.object({
+  kind: z.enum(["VIDEO", "AUDIO"]).default("VIDEO"),
+});
+
+const SignalCallBody = z.object({
+  callId: z.string().min(1).max(128).optional(),
+  kind: z.enum(["OFFER", "ANSWER", "ICE"]),
+  payload: z.record(z.string(), z.unknown()),
+});
+
+const UpdateCallStatusBody = z.object({
+  callId: z.string().min(1).max(128).optional(),
+  status: z.enum(["ACCEPTED", "DECLINED", "ENDED"]),
+});
+
+function purgeExpiredCalls(now = Date.now()): void {
+  for (const [conversationId, session] of callsByConversation.entries()) {
+    const isFinished =
+      session.status === "DECLINED" || session.status === "ENDED";
+    const limit = isFinished
+      ? session.updatedAt + CALL_FINISHED_RETENTION_MS
+      : session.expiresAt;
+    if (now >= limit) {
+      callsByConversation.delete(conversationId);
+    }
+  }
+}
+
+function serializeCallSession(session: CallSession, viewerId: string) {
+  return {
+    callId: session.callId,
+    conversationId: session.conversationId,
+    callerId: session.callerId,
+    calleeId: session.calleeId,
+    direction: session.callerId === viewerId ? ("OUTGOING" as const) : ("INCOMING" as const),
+    kind: session.kind,
+    status: session.status,
+    updatedAt: new Date(session.updatedAt).toISOString(),
+    expiresAt: new Date(session.expiresAt).toISOString(),
+    latestSeq: session.nextSeq - 1,
+  };
+}
+
+async function verifyActiveConversationAccess(
+  conversationId: string,
+  viewerId: string,
+) {
+  const access = await getConversationForUser(conversationId, viewerId);
+  if (!access) return null;
+
+  const [activeMatch] = await db
+    .select({ id: matchesTable.id })
+    .from(matchesTable)
+    .where(
+      and(
+        eq(matchesTable.id, access.match.id),
+        eq(matchesTable.status, "ACTIVE"),
+        or(eq(matchesTable.userA, viewerId), eq(matchesTable.userB, viewerId)),
+      ),
+    )
+    .limit(1);
+  if (!activeMatch) return null;
+
+  const [blocked] = await db
+    .select({ id: blocksTable.id })
+    .from(blocksTable)
+    .where(
+      or(
+        and(
+          eq(blocksTable.blockerId, viewerId),
+          eq(blocksTable.blockedId, access.otherUser.id),
+        ),
+        and(
+          eq(blocksTable.blockerId, access.otherUser.id),
+          eq(blocksTable.blockedId, viewerId),
+        ),
+      ),
+    )
+    .limit(1);
+  if (blocked) return null;
+
+  return access;
+}
 
 router.get("/conversations", requireAuth, async (req, res): Promise<void> => {
   const viewerId = req.auth!.userId;
@@ -344,6 +463,239 @@ router.post(
   },
 );
 
+router.get(
+  "/conversations/:conversationId/call",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const params = GetConversationMessagesParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: "Invalid conversation." });
+      return;
+    }
+    const viewerId = req.auth!.userId;
+    const access = await verifyActiveConversationAccess(
+      params.data.conversationId,
+      viewerId,
+    );
+    if (!access) {
+      res.status(404).json({ error: "Conversation is unavailable." });
+      return;
+    }
+
+    purgeExpiredCalls();
+    const session = callsByConversation.get(access.conversation.id) ?? null;
+    if (!session) {
+      res.json({ call: null, signals: [] });
+      return;
+    }
+
+    const rawAfterSeq = Number(req.query.afterSeq ?? 0);
+    const afterSeq = Number.isFinite(rawAfterSeq) && rawAfterSeq > 0 ? rawAfterSeq : 0;
+    const signals = session.signals.filter(
+      (item) => item.seq > afterSeq && item.senderId !== viewerId,
+    );
+
+    res.json({
+      call: serializeCallSession(session, viewerId),
+      signals,
+    });
+  },
+);
+
+router.post(
+  "/conversations/:conversationId/call",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const params = GetConversationMessagesParams.safeParse(req.params);
+    const body = StartCallBody.safeParse(req.body ?? {});
+    if (!params.success || !body.success) {
+      res.status(400).json({ error: "Invalid call request." });
+      return;
+    }
+    const viewerId = req.auth!.userId;
+    const access = await verifyActiveConversationAccess(
+      params.data.conversationId,
+      viewerId,
+    );
+    if (!access) {
+      res.status(404).json({ error: "Conversation is unavailable." });
+      return;
+    }
+
+    purgeExpiredCalls();
+    const now = Date.now();
+    const existing = callsByConversation.get(access.conversation.id);
+
+    if (
+      existing &&
+      (existing.status === "RINGING" || existing.status === "ACCEPTED")
+    ) {
+      res.status(200).json({
+        call: serializeCallSession(existing, viewerId),
+      });
+      return;
+    }
+
+    const session: CallSession = {
+      callId: crypto.randomUUID(),
+      conversationId: access.conversation.id,
+      callerId: viewerId,
+      calleeId: access.otherUser.id,
+      kind: body.data.kind,
+      status: "RINGING",
+      createdAt: now,
+      updatedAt: now,
+      expiresAt: now + CALL_RINGING_TTL_MS,
+      nextSeq: 1,
+      signals: [],
+    };
+    callsByConversation.set(access.conversation.id, session);
+
+    res.status(201).json({
+      call: serializeCallSession(session, viewerId),
+    });
+  },
+);
+
+router.post(
+  "/conversations/:conversationId/call/signal",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const params = GetConversationMessagesParams.safeParse(req.params);
+    const body = SignalCallBody.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({ error: "Invalid call signal." });
+      return;
+    }
+    const viewerId = req.auth!.userId;
+    const access = await verifyActiveConversationAccess(
+      params.data.conversationId,
+      viewerId,
+    );
+    if (!access) {
+      res.status(404).json({ error: "Conversation is unavailable." });
+      return;
+    }
+
+    purgeExpiredCalls();
+    const session = callsByConversation.get(access.conversation.id);
+    if (!session) {
+      res.status(404).json({ error: "No active call session." });
+      return;
+    }
+    if (body.data.callId && body.data.callId !== session.callId) {
+      res.status(409).json({ error: "Call session mismatch." });
+      return;
+    }
+    if (session.status === "ENDED" || session.status === "DECLINED") {
+      res.status(409).json({ error: "Call already finished." });
+      return;
+    }
+
+    const now = Date.now();
+    const signal: CallSignalItem = {
+      seq: session.nextSeq++,
+      senderId: viewerId,
+      kind: body.data.kind,
+      payload: body.data.payload,
+      createdAt: new Date(now).toISOString(),
+    };
+    session.signals.push(signal);
+    if (session.signals.length > MAX_SIGNALS_PER_CALL) {
+      session.signals.splice(0, session.signals.length - MAX_SIGNALS_PER_CALL);
+    }
+    session.updatedAt = now;
+
+    res.status(201).json({
+      signal,
+      call: serializeCallSession(session, viewerId),
+    });
+  },
+);
+
+router.post(
+  "/conversations/:conversationId/call/status",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const params = GetConversationMessagesParams.safeParse(req.params);
+    const body = UpdateCallStatusBody.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({ error: "Invalid call status update." });
+      return;
+    }
+    const viewerId = req.auth!.userId;
+    const access = await verifyActiveConversationAccess(
+      params.data.conversationId,
+      viewerId,
+    );
+    if (!access) {
+      res.status(404).json({ error: "Conversation is unavailable." });
+      return;
+    }
+
+    purgeExpiredCalls();
+    const session = callsByConversation.get(access.conversation.id);
+    if (!session) {
+      res.status(404).json({ error: "No active call session." });
+      return;
+    }
+    if (body.data.callId && body.data.callId !== session.callId) {
+      res.status(409).json({ error: "Call session mismatch." });
+      return;
+    }
+
+    const now = Date.now();
+    session.status = body.data.status;
+    session.updatedAt = now;
+    session.expiresAt =
+      body.data.status === "ACCEPTED"
+        ? now + CALL_ACTIVE_TTL_MS
+        : now + CALL_FINISHED_RETENTION_MS;
+
+    res.json({
+      call: serializeCallSession(session, viewerId),
+    });
+  },
+);
+
+router.post(
+  "/conversations/:conversationId/call/end",
+  requireAuth,
+  async (req, res): Promise<void> => {
+    const params = GetConversationMessagesParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: "Invalid conversation." });
+      return;
+    }
+    const viewerId = req.auth!.userId;
+    const access = await verifyActiveConversationAccess(
+      params.data.conversationId,
+      viewerId,
+    );
+    if (!access) {
+      res.status(404).json({ error: "Conversation is unavailable." });
+      return;
+    }
+
+    purgeExpiredCalls();
+    const session = callsByConversation.get(access.conversation.id);
+    if (!session) {
+      res.json({ ok: true, call: null });
+      return;
+    }
+
+    const now = Date.now();
+    session.status = "ENDED";
+    session.updatedAt = now;
+    session.expiresAt = now + CALL_FINISHED_RETENTION_MS;
+
+    res.json({
+      ok: true,
+      call: serializeCallSession(session, viewerId),
+    });
+  },
+);
+
 router.post(
   "/conversations/:conversationId/block",
   requireAuth,
@@ -377,6 +729,7 @@ router.post(
         .set({ deletedAt: new Date() })
         .where(eq(conversationsTable.id, access.conversation.id));
     });
+    callsByConversation.delete(access.conversation.id);
 
     res.json(
       validateResponse(BlockConversationParticipantResponse, { ok: true }),

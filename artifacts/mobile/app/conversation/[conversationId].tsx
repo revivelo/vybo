@@ -35,13 +35,84 @@ import { useLocale } from '@/contexts/LocaleContext';
 import { useColors } from '@/hooks/useColors';
 
 type CallPhase = 'IDLE' | 'OUTGOING' | 'INCOMING' | 'CONNECTED';
+type CallKind = 'VIDEO' | 'AUDIO';
+type SignalKind = 'OFFER' | 'ANSWER' | 'ICE';
+
+interface CallSessionDto {
+  callId: string;
+  conversationId: string;
+  callerId: string;
+  calleeId: string;
+  direction: 'OUTGOING' | 'INCOMING';
+  kind: CallKind;
+  status: 'RINGING' | 'ACCEPTED' | 'DECLINED' | 'ENDED';
+  updatedAt: string;
+  expiresAt: string;
+  latestSeq: number;
+}
+
+interface CallSignalDto {
+  seq: number;
+  senderId: string;
+  kind: SignalKind;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+interface WebRTCModule {
+  RTCPeerConnection: any;
+  RTCIceCandidate: any;
+  RTCSessionDescription: any;
+  RTCView: React.ComponentType<any>;
+  mediaDevices: {
+    getUserMedia: (constraints: Record<string, unknown>) => Promise<any>;
+  };
+}
+
+const ICE_SERVERS = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ],
+};
+
+function getApiBaseUrl(): string {
+  const explicitUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
+  if (explicitUrl) {
+    return explicitUrl.endsWith('/api') ? explicitUrl : `${explicitUrl}/api`;
+  }
+  const domain = process.env.EXPO_PUBLIC_DOMAIN?.replace(/\/+$/, '');
+  if (domain) {
+    const protocol =
+      domain.startsWith('http://') || domain.startsWith('https://')
+        ? ''
+        : 'https://';
+    const base = `${protocol}${domain}`;
+    return base.endsWith('/api') ? base : `${base}/api`;
+  }
+  return '/api';
+}
+
+async function loadWebRTC(): Promise<WebRTCModule | null> {
+  if (Platform.OS === 'web') return null;
+  try {
+    const mod = await import('react-native-webrtc');
+    if (mod?.RTCPeerConnection && mod?.mediaDevices?.getUserMedia) {
+      return mod as unknown as WebRTCModule;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export default function ConversationScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { t, locale } = useLocale();
-  const { user, loading: authLoading } = useAuth();
+  const auth = useAuth() as ReturnType<typeof useAuth> & { token?: string | null };
+  const { user, loading: authLoading } = auth;
   const params = useLocalSearchParams<{
     conversationId: string;
     matchId?: string;
@@ -81,10 +152,475 @@ export default function ConversationScreen() {
   const [sending, setSending] = React.useState(false);
   const [actionPending, setActionPending] = React.useState(false);
 
-  // Estado base de videollamada (listo para conectar con señalización y WebRTC/SDK)
+  // Estado de llamada WebRTC P2P
   const [callPhase, setCallPhase] = React.useState<CallPhase>('IDLE');
+  const [callKind, setCallKind] = React.useState<CallKind>('VIDEO');
+  const [activeCallId, setActiveCallId] = React.useState<string | null>(null);
   const [micMuted, setMicMuted] = React.useState(false);
   const [cameraOff, setCameraOff] = React.useState(false);
+  const [localStreamUrl, setLocalStreamUrl] = React.useState<string | null>(null);
+  const [remoteStreamUrl, setRemoteStreamUrl] = React.useState<string | null>(null);
+  const [webrtcComponent, setWebrtcComponent] = React.useState<{
+    RTCView: React.ComponentType<any>;
+  } | null>(null);
+
+  const callIdRef = React.useRef<string | null>(null);
+  const callPhaseRef = React.useRef<CallPhase>('IDLE');
+  const lastSeqRef = React.useRef<number>(0);
+  const pcRef = React.useRef<any>(null);
+  const localStreamRef = React.useRef<any>(null);
+  const webrtcRef = React.useRef<WebRTCModule | null>(null);
+  const pendingIceRef = React.useRef<Array<Record<string, unknown>>>([]);
+  const handledOfferRef = React.useRef<boolean>(false);
+
+  React.useEffect(() => {
+    callIdRef.current = activeCallId;
+  }, [activeCallId]);
+
+  React.useEffect(() => {
+    callPhaseRef.current = callPhase;
+  }, [callPhase]);
+
+  const callApi = React.useCallback(
+    async <T,>(path: string, init?: RequestInit): Promise<T> => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(init?.headers as Record<string, string> | undefined),
+      };
+      if (auth.token) {
+        headers.Authorization = `Bearer ${auth.token}`;
+      }
+      const res = await fetch(`${getApiBaseUrl()}${path}`, {
+        ...init,
+        credentials: 'include',
+        headers,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(text || `HTTP ${res.status}`);
+      }
+      return (await res.json()) as T;
+    },
+    [auth.token],
+  );
+
+  const cleanupPeerConnection = React.useCallback(() => {
+    if (localStreamRef.current) {
+      try {
+        localStreamRef.current.getTracks?.().forEach((track: any) => track.stop?.());
+      } catch {
+        // noop
+      }
+      localStreamRef.current = null;
+    }
+    if (pcRef.current) {
+      try {
+        pcRef.current.onicecandidate = null;
+        pcRef.current.ontrack = null;
+        pcRef.current.onaddstream = null;
+        pcRef.current.close?.();
+      } catch {
+        // noop
+      }
+      pcRef.current = null;
+    }
+    pendingIceRef.current = [];
+    handledOfferRef.current = false;
+    setLocalStreamUrl(null);
+    setRemoteStreamUrl(null);
+  }, []);
+
+  const resetCallState = React.useCallback(() => {
+    cleanupPeerConnection();
+    lastSeqRef.current = 0;
+    callIdRef.current = null;
+    setActiveCallId(null);
+    setCallPhase('IDLE');
+    setMicMuted(false);
+    setCameraOff(false);
+  }, [cleanupPeerConnection]);
+
+  React.useEffect(() => {
+    return () => {
+      cleanupPeerConnection();
+    };
+  }, [cleanupPeerConnection]);
+
+  const sendSignal = React.useCallback(
+    async (kind: SignalKind, payload: Record<string, unknown>, callId: string) => {
+      if (!conversationId) return;
+      await callApi(`/conversations/${conversationId}/call/signal`, {
+        method: 'POST',
+        body: JSON.stringify({ callId, kind, payload }),
+      });
+    },
+    [callApi, conversationId],
+  );
+
+  const ensureWebRTC = React.useCallback(async (): Promise<WebRTCModule | null> => {
+    if (webrtcRef.current) return webrtcRef.current;
+    const mod = await loadWebRTC();
+    if (mod) {
+      webrtcRef.current = mod;
+      setWebrtcComponent({ RTCView: mod.RTCView });
+      return mod;
+    }
+    return null;
+  }, []);
+
+  const createPeerConnection = React.useCallback(
+    async (kind: CallKind, callId: string) => {
+      const webrtc = await ensureWebRTC();
+      if (!webrtc) {
+        Alert.alert(
+          locale === 'es' ? 'Build nativo requerido' : 'Native build required',
+          locale === 'es'
+            ? 'Para audio/vídeo P2P instala react-native-webrtc y prueba en un dev build o APK (no Expo Go).'
+            : 'For P2P audio/video install react-native-webrtc and test in a dev build or APK (not Expo Go).',
+        );
+        return null;
+      }
+
+      cleanupPeerConnection();
+
+      const stream = await webrtc.mediaDevices.getUserMedia({
+        audio: true,
+        video:
+          kind === 'VIDEO'
+            ? { facingMode: 'user', width: 640, height: 480, frameRate: 24 }
+            : false,
+      });
+      localStreamRef.current = stream;
+      if (typeof stream.toURL === 'function') {
+        setLocalStreamUrl(stream.toURL());
+      }
+
+      const pc = new webrtc.RTCPeerConnection(ICE_SERVERS);
+      pcRef.current = pc;
+
+      stream.getTracks?.().forEach((track: any) => {
+        pc.addTrack?.(track, stream);
+      });
+
+      pc.onicecandidate = (event: any) => {
+        if (event?.candidate && callIdRef.current === callId) {
+          const candidateJson =
+            typeof event.candidate.toJSON === 'function'
+              ? event.candidate.toJSON()
+              : event.candidate;
+          void sendSignal('ICE', candidateJson, callId).catch(() => undefined);
+        }
+      };
+
+      pc.ontrack = (event: any) => {
+        const remote = event?.streams?.[0];
+        if (remote && typeof remote.toURL === 'function') {
+          setRemoteStreamUrl(remote.toURL());
+        }
+      };
+
+      pc.onaddstream = (event: any) => {
+        const remote = event?.stream;
+        if (remote && typeof remote.toURL === 'function') {
+          setRemoteStreamUrl(remote.toURL());
+        }
+      };
+
+      return { pc, webrtc };
+    },
+    [cleanupPeerConnection, ensureWebRTC, locale, sendSignal],
+  );
+
+  const flushPendingIce = React.useCallback(async () => {
+    const pc = pcRef.current;
+    const webrtc = webrtcRef.current;
+    if (!pc || !webrtc || !pc.remoteDescription) return;
+    const queue = pendingIceRef.current.splice(0);
+    for (const candidate of queue) {
+      try {
+        await pc.addIceCandidate(new webrtc.RTCIceCandidate(candidate));
+      } catch {
+        // noop
+      }
+    }
+  }, []);
+
+  const requestMediaPermissions = async (kind: CallKind): Promise<boolean> => {
+    try {
+      if (kind === 'VIDEO') {
+        const cameraMod = await import('expo-camera').catch(() => null);
+        if (cameraMod?.Camera?.requestCameraPermissionsAsync) {
+          const camStatus = await cameraMod.Camera.requestCameraPermissionsAsync();
+          if (!camStatus.granted) {
+            Alert.alert(
+              locale === 'es' ? 'Permiso de cámara' : 'Camera permission',
+              locale === 'es'
+                ? 'Activa el permiso de cámara para iniciar videollamadas.'
+                : 'Enable camera permission to start video calls.',
+            );
+            return false;
+          }
+        }
+      }
+
+      const audioMod = await import('expo-audio').catch(() => null);
+      if (audioMod?.requestRecordingPermissionsAsync) {
+        const micStatus = await audioMod.requestRecordingPermissionsAsync();
+        if (!micStatus.granted) {
+          Alert.alert(
+            locale === 'es' ? 'Permiso de micrófono' : 'Microphone permission',
+            locale === 'es'
+              ? 'Activa el permiso de micrófono para hablar en la llamada.'
+              : 'Enable microphone permission to speak on calls.',
+          );
+          return false;
+        }
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  };
+
+  const startCall = async (kind: CallKind) => {
+    if (!conversationId || !resolvedOtherProfileId || actionPending) return;
+    const ok = await requestMediaPermissions(kind);
+    if (!ok) return;
+
+    try {
+      setCallKind(kind);
+      setMicMuted(false);
+      setCameraOff(kind === 'AUDIO');
+
+      const { call } = await callApi<{ call: CallSessionDto }>(
+        `/conversations/${conversationId}/call`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ kind }),
+        },
+      );
+
+      setActiveCallId(call.callId);
+      callIdRef.current = call.callId;
+      lastSeqRef.current = call.latestSeq ?? 0;
+      setCallPhase('OUTGOING');
+
+      const setup = await createPeerConnection(kind, call.callId);
+      if (!setup) {
+        await callApi(`/conversations/${conversationId}/call/end`, {
+          method: 'POST',
+        }).catch(() => undefined);
+        resetCallState();
+        return;
+      }
+
+      const offer = await setup.pc.createOffer();
+      await setup.pc.setLocalDescription(offer);
+      await sendSignal(
+        'OFFER',
+        { sdp: offer.sdp, type: offer.type },
+        call.callId,
+      );
+    } catch {
+      resetCallState();
+      Alert.alert(
+        t('unavailableTitle'),
+        locale === 'es'
+          ? 'No se pudo iniciar la llamada. Inténtalo de nuevo.'
+          : 'Could not start the call. Please try again.',
+      );
+    }
+  };
+
+  const acceptIncomingCall = async () => {
+    const currentCallId = callIdRef.current;
+    if (!conversationId || !currentCallId) return;
+    const ok = await requestMediaPermissions(callKind);
+    if (!ok) return;
+
+    try {
+      const setup = await createPeerConnection(callKind, currentCallId);
+      if (!setup) {
+        await callApi(`/conversations/${conversationId}/call/status`, {
+          method: 'POST',
+          body: JSON.stringify({ callId: currentCallId, status: 'DECLINED' }),
+        }).catch(() => undefined);
+        resetCallState();
+        return;
+      }
+
+      await callApi(`/conversations/${conversationId}/call/status`, {
+        method: 'POST',
+        body: JSON.stringify({ callId: currentCallId, status: 'ACCEPTED' }),
+      });
+      setCallPhase('CONNECTED');
+    } catch {
+      resetCallState();
+      Alert.alert(
+        t('unavailableTitle'),
+        locale === 'es'
+          ? 'No se pudo aceptar la llamada.'
+          : 'Could not accept the call.',
+      );
+    }
+  };
+
+  const endOrDeclineCall = async () => {
+    const currentCallId = callIdRef.current;
+    const phase = callPhaseRef.current;
+    resetCallState();
+    if (!conversationId || !currentCallId) return;
+    try {
+      if (phase === 'INCOMING') {
+        await callApi(`/conversations/${conversationId}/call/status`, {
+          method: 'POST',
+          body: JSON.stringify({ callId: currentCallId, status: 'DECLINED' }),
+        });
+      } else {
+        await callApi(`/conversations/${conversationId}/call/end`, {
+          method: 'POST',
+        });
+      }
+    } catch {
+      // noop
+    }
+  };
+
+  const toggleMic = () => {
+    setMicMuted((prev) => {
+      const next = !prev;
+      localStreamRef.current?.getAudioTracks?.().forEach((track: any) => {
+        track.enabled = !next;
+      });
+      return next;
+    });
+  };
+
+  const toggleCamera = () => {
+    setCameraOff((prev) => {
+      const next = !prev;
+      localStreamRef.current?.getVideoTracks?.().forEach((track: any) => {
+        track.enabled = !next;
+      });
+      return next;
+    });
+  };
+
+  // Polling de estado de llamada + señales SDP/ICE
+  React.useEffect(() => {
+    if (!user || !conversationId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const pollCall = async () => {
+      if (cancelled) return;
+      try {
+        const data = await callApi<{
+          call: CallSessionDto | null;
+          signals: CallSignalDto[];
+        }>(
+          `/conversations/${conversationId}/call?afterSeq=${lastSeqRef.current}`,
+        );
+        if (cancelled) return;
+
+        const call = data.call;
+        if (!call) {
+          if (callPhaseRef.current !== 'IDLE') {
+            resetCallState();
+          }
+        } else {
+          if (call.status === 'ENDED' || call.status === 'DECLINED') {
+            if (callPhaseRef.current !== 'IDLE') {
+              resetCallState();
+            }
+          } else {
+            if (callIdRef.current !== call.callId) {
+              setActiveCallId(call.callId);
+              callIdRef.current = call.callId;
+              setCallKind(call.kind);
+              setCameraOff(call.kind === 'AUDIO');
+              lastSeqRef.current = 0;
+              handledOfferRef.current = false;
+            }
+
+            if (call.status === 'RINGING') {
+              if (call.direction === 'INCOMING' && callPhaseRef.current === 'IDLE') {
+                setCallPhase('INCOMING');
+              } else if (
+                call.direction === 'OUTGOING' &&
+                callPhaseRef.current === 'IDLE'
+              ) {
+                setCallPhase('OUTGOING');
+              }
+            } else if (call.status === 'ACCEPTED') {
+              if (callPhaseRef.current !== 'CONNECTED') {
+                setCallPhase('CONNECTED');
+              }
+            }
+
+            // Procesar señales remotas en orden
+            for (const signal of data.signals ?? []) {
+              if (signal.seq > lastSeqRef.current) {
+                lastSeqRef.current = signal.seq;
+              }
+              const pc = pcRef.current;
+              const webrtc = webrtcRef.current;
+
+              if (signal.kind === 'OFFER' && pc && webrtc && !handledOfferRef.current) {
+                handledOfferRef.current = true;
+                await pc.setRemoteDescription(
+                  new webrtc.RTCSessionDescription(signal.payload),
+                );
+                await flushPendingIce();
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+                await sendSignal(
+                  'ANSWER',
+                  { sdp: answer.sdp, type: answer.type },
+                  call.callId,
+                );
+              } else if (signal.kind === 'ANSWER' && pc && webrtc) {
+                if (!pc.remoteDescription) {
+                  await pc.setRemoteDescription(
+                    new webrtc.RTCSessionDescription(signal.payload),
+                  );
+                  await flushPendingIce();
+                }
+              } else if (signal.kind === 'ICE') {
+                if (pc && webrtc && pc.remoteDescription) {
+                  await pc
+                    .addIceCandidate(new webrtc.RTCIceCandidate(signal.payload))
+                    .catch(() => undefined);
+                } else {
+                  pendingIceRef.current.push(signal.payload);
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        // Silencioso para no interrumpir el chat si falla un tick de polling
+      } finally {
+        if (!cancelled) {
+          const delay = callPhaseRef.current === 'IDLE' ? 4_000 : 1_200;
+          timer = setTimeout(() => void pollCall(), delay);
+        }
+      }
+    };
+
+    void pollCall();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [
+    callApi,
+    conversationId,
+    flushPendingIce,
+    resetCallState,
+    sendSignal,
+    user,
+  ]);
 
   const messages = useGetConversationMessages(conversationId ?? '', {
     query: {
@@ -97,65 +633,6 @@ export default function ConversationScreen() {
   const blockMutation = useBlockConversationParticipant();
   const reportMutation = useReportConversationParticipant();
   const unmatchMutation = useRemoveConnection();
-
-  const requestMediaPermissions = async (): Promise<boolean> => {
-    try {
-      const cameraMod = await import('expo-camera').catch(() => null);
-      if (cameraMod?.Camera?.requestCameraPermissionsAsync) {
-        const camStatus = await cameraMod.Camera.requestCameraPermissionsAsync();
-        if (!camStatus.granted) {
-          Alert.alert(
-            locale === 'es' ? 'Permiso de cámara' : 'Camera permission',
-            locale === 'es'
-              ? 'Activa el permiso de cámara para iniciar videollamadas.'
-              : 'Enable camera permission to start video calls.',
-          );
-          return false;
-        }
-      }
-
-      const audioMod = await import('expo-audio').catch(() => null);
-      if (audioMod?.requestRecordingPermissionsAsync) {
-        const micStatus = await audioMod.requestRecordingPermissionsAsync();
-        if (!micStatus.granted) {
-          Alert.alert(
-            locale === 'es' ? 'Permiso de micrófono' : 'Microphone permission',
-            locale === 'es'
-              ? 'Activa el permiso de micrófono para hablar en la videollamada.'
-              : 'Enable microphone permission to speak on video calls.',
-          );
-          return false;
-        }
-      }
-      return true;
-    } catch {
-      return true;
-    }
-  };
-
-  const startVideoCall = async () => {
-    if (!conversationId || !resolvedOtherProfileId || actionPending) return;
-    const ok = await requestMediaPermissions();
-    if (!ok) return;
-    setMicMuted(false);
-    setCameraOff(false);
-    // Aquí puedes llamar a POST /conversations/:conversationId/calls para crear la sesión
-    setCallPhase('OUTGOING');
-  };
-
-  const acceptIncomingCall = async () => {
-    const ok = await requestMediaPermissions();
-    if (!ok) return;
-    // Aquí puedes llamar a PATCH /calls/:callId con status: 'ACCEPTED'
-    setCallPhase('CONNECTED');
-  };
-
-  const endOrDeclineCall = () => {
-    // Aquí puedes llamar a PATCH /calls/:callId con status: 'ENDED' / 'DECLINED'
-    setCallPhase('IDLE');
-    setMicMuted(false);
-    setCameraOff(false);
-  };
 
   const sendMessage = async () => {
     const body = draft.trim();
@@ -257,6 +734,7 @@ export default function ConversationScreen() {
   const topInset = Platform.OS === 'web' ? Math.max(insets.top, 10) : insets.top;
   const bottomInset =
     Platform.OS === 'web' ? Math.max(insets.bottom, 22) : insets.bottom;
+  const RTCView = webrtcComponent?.RTCView ?? null;
 
   return (
     <KeyboardAvoidingView
@@ -301,10 +779,22 @@ export default function ConversationScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
+            locale === 'es' ? 'Iniciar llamada de voz' : 'Start voice call'
+          }
+          disabled={actionPending || !resolvedOtherProfileId}
+          onPress={() => void startCall('AUDIO')}
+          testID="start-audio-call"
+          style={styles.headerButton}
+        >
+          <Feather name="phone" size={18} color={colors.primary} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
             locale === 'es' ? 'Iniciar videollamada' : 'Start video call'
           }
           disabled={actionPending || !resolvedOtherProfileId}
-          onPress={() => void startVideoCall()}
+          onPress={() => void startCall('VIDEO')}
           testID="start-video-call"
           style={styles.headerButton}
         >
@@ -361,46 +851,85 @@ export default function ConversationScreen() {
         visible={callPhase !== 'IDLE'}
         animationType="fade"
         presentationStyle="fullScreen"
-        onRequestClose={endOrDeclineCall}
+        onRequestClose={() => void endOrDeclineCall()}
       >
         <View style={[styles.callScreen, { backgroundColor: '#0B1318' }]}>
+          {RTCView && callKind === 'VIDEO' && remoteStreamUrl ? (
+            <RTCView
+              streamURL={remoteStreamUrl}
+              style={StyleSheet.absoluteFillObject}
+              objectFit="cover"
+            />
+          ) : null}
+
+          {RTCView && callKind === 'VIDEO' && localStreamUrl && !cameraOff ? (
+            <View style={[styles.localPreviewWrap, { top: topInset + 56 }]}>
+              <RTCView
+                streamURL={localStreamUrl}
+                style={styles.localPreview}
+                objectFit="cover"
+                mirror
+              />
+            </View>
+          ) : null}
+
           <View style={[styles.callTopBar, { paddingTop: topInset + 16 }]}>
             <Text style={styles.callBadge}>
               {callPhase === 'OUTGOING'
                 ? locale === 'es'
-                  ? 'Llamando...'
-                  : 'Calling...'
+                  ? callKind === 'VIDEO'
+                    ? 'Llamando (vídeo)...'
+                    : 'Llamando...'
+                  : callKind === 'VIDEO'
+                    ? 'Video calling...'
+                    : 'Calling...'
                 : callPhase === 'INCOMING'
                   ? locale === 'es'
-                    ? 'Videollamada entrante'
-                    : 'Incoming video call'
+                    ? callKind === 'VIDEO'
+                      ? 'Videollamada entrante'
+                      : 'Llamada entrante'
+                    : callKind === 'VIDEO'
+                      ? 'Incoming video call'
+                      : 'Incoming call'
                   : locale === 'es'
-                    ? 'En videollamada'
-                    : 'On video call'}
+                    ? callKind === 'VIDEO'
+                      ? 'En videollamada'
+                      : 'En llamada'
+                    : callKind === 'VIDEO'
+                      ? 'On video call'
+                      : 'On call'}
             </Text>
           </View>
 
-          <View style={styles.callCenter}>
-            {resolvedPhotoUrl ? (
-              <Image source={{ uri: resolvedPhotoUrl }} style={styles.callAvatar} />
-            ) : (
-              <View style={styles.callAvatarFallback}>
-                <Feather name="user" size={42} color="#FFFFFF" />
-              </View>
-            )}
-            <Text style={styles.callName}>
-              {resolvedDisplayName || t('chatTitle')}
-            </Text>
-            <Text style={styles.callHint}>
-              {callPhase === 'CONNECTED'
-                ? locale === 'es'
-                  ? 'Conecta aquí tu stream remoto de WebRTC / SDK RTC'
-                  : 'Connect your remote WebRTC / RTC SDK stream here'
-                : locale === 'es'
-                  ? 'Señalización lista para conectar con el backend'
-                  : 'Signaling ready to connect with your backend'}
-            </Text>
-          </View>
+          {!remoteStreamUrl || callKind === 'AUDIO' ? (
+            <View style={styles.callCenter}>
+              {resolvedPhotoUrl ? (
+                <Image source={{ uri: resolvedPhotoUrl }} style={styles.callAvatar} />
+              ) : (
+                <View style={styles.callAvatarFallback}>
+                  <Feather name="user" size={42} color="#FFFFFF" />
+                </View>
+              )}
+              <Text style={styles.callName}>
+                {resolvedDisplayName || t('chatTitle')}
+              </Text>
+              <Text style={styles.callHint}>
+                {callPhase === 'CONNECTED'
+                  ? locale === 'es'
+                    ? 'Conectando audio/vídeo WebRTC P2P...'
+                    : 'Connecting WebRTC P2P media...'
+                  : callPhase === 'OUTGOING'
+                    ? locale === 'es'
+                      ? 'Esperando que responda...'
+                      : 'Waiting for answer...'
+                    : locale === 'es'
+                      ? 'Toca aceptar para unirte a la llamada'
+                      : 'Tap accept to join the call'}
+              </Text>
+            </View>
+          ) : (
+            <View />
+          )}
 
           <View
             style={[
@@ -412,7 +941,7 @@ export default function ConversationScreen() {
               <>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={endOrDeclineCall}
+                  onPress={() => void endOrDeclineCall()}
                   style={[styles.callActionBtn, styles.hangupBtn]}
                 >
                   <Feather name="x" size={24} color="#FFFFFF" />
@@ -422,14 +951,18 @@ export default function ConversationScreen() {
                   onPress={() => void acceptIncomingCall()}
                   style={[styles.callActionBtn, styles.acceptBtn]}
                 >
-                  <Feather name="video" size={24} color="#FFFFFF" />
+                  <Feather
+                    name={callKind === 'VIDEO' ? 'video' : 'phone'}
+                    size={24}
+                    color="#FFFFFF"
+                  />
                 </Pressable>
               </>
             ) : (
               <>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setMicMuted((prev) => !prev)}
+                  onPress={toggleMic}
                   style={[
                     styles.callActionBtn,
                     micMuted ? styles.activeToggleBtn : styles.neutralBtn,
@@ -442,24 +975,26 @@ export default function ConversationScreen() {
                   />
                 </Pressable>
 
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setCameraOff((prev) => !prev)}
-                  style={[
-                    styles.callActionBtn,
-                    cameraOff ? styles.activeToggleBtn : styles.neutralBtn,
-                  ]}
-                >
-                  <Feather
-                    name={cameraOff ? 'video-off' : 'video'}
-                    size={22}
-                    color="#FFFFFF"
-                  />
-                </Pressable>
+                {callKind === 'VIDEO' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={toggleCamera}
+                    style={[
+                      styles.callActionBtn,
+                      cameraOff ? styles.activeToggleBtn : styles.neutralBtn,
+                    ]}
+                  >
+                    <Feather
+                      name={cameraOff ? 'video-off' : 'video'}
+                      size={22}
+                      color="#FFFFFF"
+                    />
+                  </Pressable>
+                ) : null}
 
                 <Pressable
                   accessibilityRole="button"
-                  onPress={endOrDeclineCall}
+                  onPress={() => void endOrDeclineCall()}
                   style={[styles.callActionBtn, styles.hangupBtn]}
                 >
                   <Feather name="phone-off" size={22} color="#FFFFFF" />
@@ -682,7 +1217,7 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   headerButton: {
-    width: 36,
+    width: 34,
     height: 40,
     alignItems: 'center',
     justifyContent: 'center',
@@ -700,8 +1235,25 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 24,
   },
+  localPreviewWrap: {
+    position: 'absolute',
+    right: 18,
+    width: 108,
+    height: 152,
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    zIndex: 10,
+    backgroundColor: '#111',
+  },
+  localPreview: {
+    width: '100%',
+    height: '100%',
+  },
   callTopBar: {
     alignItems: 'center',
+    zIndex: 5,
   },
   callBadge: {
     color: '#D8E6ED',
@@ -712,6 +1264,7 @@ const styles = StyleSheet.create({
   callCenter: {
     alignItems: 'center',
     gap: 14,
+    zIndex: 5,
   },
   callAvatar: {
     width: 112,
@@ -744,6 +1297,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: 20,
+    zIndex: 5,
   },
   callActionBtn: {
     width: 58,
