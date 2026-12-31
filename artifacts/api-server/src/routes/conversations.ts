@@ -9,7 +9,6 @@ import {
   isNull,
   or,
 } from "drizzle-orm";
-import { z } from "zod";
 import {
   blocksTable,
   conversationsTable,
@@ -76,20 +75,62 @@ const MAX_SIGNALS_PER_CALL = 250;
 
 const callsByConversation = new Map<string, CallSession>();
 
-const StartCallBody = z.object({
-  kind: z.enum(["VIDEO", "AUDIO"]).default("VIDEO"),
-});
+function parseStartCallBody(raw: unknown): { ok: true; kind: CallKind } | { ok: false } {
+  if (raw == null || typeof raw !== "object") return { ok: true, kind: "VIDEO" };
+  const kind = (raw as Record<string, unknown>).kind;
+  if (kind === undefined) return { ok: true, kind: "VIDEO" };
+  if (kind === "VIDEO" || kind === "AUDIO") return { ok: true, kind };
+  return { ok: false };
+}
 
-const SignalCallBody = z.object({
-  callId: z.string().min(1).max(128).optional(),
-  kind: z.enum(["OFFER", "ANSWER", "ICE"]),
-  payload: z.record(z.string(), z.unknown()),
-});
+function parseSignalCallBody(raw: unknown):
+  | { ok: true; callId?: string; kind: SignalKind; payload: Record<string, unknown> }
+  | { ok: false } {
+  if (!raw || typeof raw !== "object") return { ok: false };
+  const obj = raw as Record<string, unknown>;
+  const kind = obj.kind;
+  const payload = obj.payload;
+  const callId = obj.callId;
+  if (kind !== "OFFER" && kind !== "ANSWER" && kind !== "ICE") return { ok: false };
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { ok: false };
+  }
+  if (
+    callId !== undefined &&
+    (typeof callId !== "string" || callId.length === 0 || callId.length > 128)
+  ) {
+    return { ok: false };
+  }
+  return {
+    ok: true,
+    callId: callId as string | undefined,
+    kind,
+    payload: payload as Record<string, unknown>,
+  };
+}
 
-const UpdateCallStatusBody = z.object({
-  callId: z.string().min(1).max(128).optional(),
-  status: z.enum(["ACCEPTED", "DECLINED", "ENDED"]),
-});
+function parseUpdateCallStatusBody(raw: unknown):
+  | {
+      ok: true;
+      callId?: string;
+      status: Extract<CallStatus, "ACCEPTED" | "DECLINED" | "ENDED">;
+    }
+  | { ok: false } {
+  if (!raw || typeof raw !== "object") return { ok: false };
+  const obj = raw as Record<string, unknown>;
+  const status = obj.status;
+  const callId = obj.callId;
+  if (status !== "ACCEPTED" && status !== "DECLINED" && status !== "ENDED") {
+    return { ok: false };
+  }
+  if (
+    callId !== undefined &&
+    (typeof callId !== "string" || callId.length === 0 || callId.length > 128)
+  ) {
+    return { ok: false };
+  }
+  return { ok: true, callId: callId as string | undefined, status };
+}
 
 function purgeExpiredCalls(now = Date.now()): void {
   for (const [conversationId, session] of callsByConversation.entries()) {
@@ -110,7 +151,8 @@ function serializeCallSession(session: CallSession, viewerId: string) {
     conversationId: session.conversationId,
     callerId: session.callerId,
     calleeId: session.calleeId,
-    direction: session.callerId === viewerId ? ("OUTGOING" as const) : ("INCOMING" as const),
+    direction:
+      session.callerId === viewerId ? ("OUTGOING" as const) : ("INCOMING" as const),
     kind: session.kind,
     status: session.status,
     updatedAt: new Date(session.updatedAt).toISOString(),
@@ -507,8 +549,8 @@ router.post(
   requireAuth,
   async (req, res): Promise<void> => {
     const params = GetConversationMessagesParams.safeParse(req.params);
-    const body = StartCallBody.safeParse(req.body ?? {});
-    if (!params.success || !body.success) {
+    const body = parseStartCallBody(req.body);
+    if (!params.success || !body.ok) {
       res.status(400).json({ error: "Invalid call request." });
       return;
     }
@@ -541,7 +583,7 @@ router.post(
       conversationId: access.conversation.id,
       callerId: viewerId,
       calleeId: access.otherUser.id,
-      kind: body.data.kind,
+      kind: body.kind,
       status: "RINGING",
       createdAt: now,
       updatedAt: now,
@@ -562,8 +604,8 @@ router.post(
   requireAuth,
   async (req, res): Promise<void> => {
     const params = GetConversationMessagesParams.safeParse(req.params);
-    const body = SignalCallBody.safeParse(req.body);
-    if (!params.success || !body.success) {
+    const body = parseSignalCallBody(req.body);
+    if (!params.success || !body.ok) {
       res.status(400).json({ error: "Invalid call signal." });
       return;
     }
@@ -583,7 +625,7 @@ router.post(
       res.status(404).json({ error: "No active call session." });
       return;
     }
-    if (body.data.callId && body.data.callId !== session.callId) {
+    if (body.callId && body.callId !== session.callId) {
       res.status(409).json({ error: "Call session mismatch." });
       return;
     }
@@ -596,8 +638,8 @@ router.post(
     const signal: CallSignalItem = {
       seq: session.nextSeq++,
       senderId: viewerId,
-      kind: body.data.kind,
-      payload: body.data.payload,
+      kind: body.kind,
+      payload: body.payload,
       createdAt: new Date(now).toISOString(),
     };
     session.signals.push(signal);
@@ -618,8 +660,8 @@ router.post(
   requireAuth,
   async (req, res): Promise<void> => {
     const params = GetConversationMessagesParams.safeParse(req.params);
-    const body = UpdateCallStatusBody.safeParse(req.body);
-    if (!params.success || !body.success) {
+    const body = parseUpdateCallStatusBody(req.body);
+    if (!params.success || !body.ok) {
       res.status(400).json({ error: "Invalid call status update." });
       return;
     }
@@ -639,16 +681,16 @@ router.post(
       res.status(404).json({ error: "No active call session." });
       return;
     }
-    if (body.data.callId && body.data.callId !== session.callId) {
+    if (body.callId && body.callId !== session.callId) {
       res.status(409).json({ error: "Call session mismatch." });
       return;
     }
 
     const now = Date.now();
-    session.status = body.data.status;
+    session.status = body.status;
     session.updatedAt = now;
     session.expiresAt =
-      body.data.status === "ACCEPTED"
+      body.status === "ACCEPTED"
         ? now + CALL_ACTIVE_TTL_MS
         : now + CALL_FINISHED_RETENTION_MS;
 
