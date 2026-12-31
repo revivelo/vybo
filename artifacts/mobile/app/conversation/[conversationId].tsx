@@ -33,6 +33,7 @@ import { Notice } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLocale } from '@/contexts/LocaleContext';
 import { useColors } from '@/hooks/useColors';
+import { getStoredAccessToken } from '@/lib/token-storage';
 
 type CallPhase = 'IDLE' | 'OUTGOING' | 'INCOMING' | 'CONNECTED';
 type CallKind = 'VIDEO' | 'AUDIO';
@@ -69,6 +70,8 @@ interface WebRTCModule {
   };
 }
 
+const FALLBACK_DOMAIN = 'vybo-yyqy.onrender.com';
+
 const ICE_SERVERS = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
@@ -77,20 +80,13 @@ const ICE_SERVERS = {
 };
 
 function getApiBaseUrl(): string {
-  const explicitUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
-  if (explicitUrl) {
-    return explicitUrl.endsWith('/api') ? explicitUrl : `${explicitUrl}/api`;
-  }
-  const domain = process.env.EXPO_PUBLIC_DOMAIN?.replace(/\/+$/, '');
-  if (domain) {
-    const protocol =
-      domain.startsWith('http://') || domain.startsWith('https://')
-        ? ''
-        : 'https://';
-    const base = `${protocol}${domain}`;
-    return base.endsWith('/api') ? base : `${base}/api`;
-  }
-  return '/api';
+  const domain =
+    process.env.EXPO_PUBLIC_DOMAIN?.trim() || FALLBACK_DOMAIN;
+  const base =
+    domain.startsWith('http://') || domain.startsWith('https://')
+      ? domain.replace(/\/+$/, '')
+      : `https://${domain.replace(/\/+$/, '')}`;
+  return `${base}/api`;
 }
 
 async function loadWebRTC(): Promise<WebRTCModule | null> {
@@ -111,8 +107,7 @@ export default function ConversationScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { t, locale } = useLocale();
-  const auth = useAuth() as ReturnType<typeof useAuth> & { token?: string | null };
-  const { user, loading: authLoading } = auth;
+  const { user, session, isLoading: authLoading } = useAuth();
   const params = useLocalSearchParams<{
     conversationId: string;
     matchId?: string;
@@ -172,6 +167,9 @@ export default function ConversationScreen() {
   const webrtcRef = React.useRef<WebRTCModule | null>(null);
   const pendingIceRef = React.useRef<Array<Record<string, unknown>>>([]);
   const handledOfferRef = React.useRef<boolean>(false);
+  const authBlockedRef = React.useRef<boolean>(false);
+
+  const accessToken = session?.accessToken ?? null;
 
   React.useEffect(() => {
     callIdRef.current = activeCallId;
@@ -181,27 +179,40 @@ export default function ConversationScreen() {
     callPhaseRef.current = callPhase;
   }, [callPhase]);
 
+  React.useEffect(() => {
+    authBlockedRef.current = false;
+  }, [accessToken]);
+
   const callApi = React.useCallback(
     async <T,>(path: string, init?: RequestInit): Promise<T> => {
+      const token = accessToken ?? (await getStoredAccessToken());
+      if (!token) {
+        authBlockedRef.current = true;
+        throw new Error('AUTH_MISSING');
+      }
+
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
         ...(init?.headers as Record<string, string> | undefined),
       };
-      if (auth.token) {
-        headers.Authorization = `Bearer ${auth.token}`;
-      }
+
       const res = await fetch(`${getApiBaseUrl()}${path}`, {
         ...init,
-        credentials: 'include',
         headers,
       });
+
+      if (res.status === 401) {
+        authBlockedRef.current = true;
+        throw new Error('AUTH_401');
+      }
       if (!res.ok) {
         const text = await res.text().catch(() => '');
         throw new Error(text || `HTTP ${res.status}`);
       }
       return (await res.json()) as T;
     },
-    [auth.token],
+    [accessToken],
   );
 
   const cleanupPeerConnection = React.useCallback(() => {
@@ -388,6 +399,7 @@ export default function ConversationScreen() {
     if (!ok) return;
 
     try {
+      authBlockedRef.current = false;
       setCallKind(kind);
       setMicMuted(false);
       setCameraOff(kind === 'AUDIO');
@@ -421,13 +433,20 @@ export default function ConversationScreen() {
         { sdp: offer.sdp, type: offer.type },
         call.callId,
       );
-    } catch {
+    } catch (error) {
       resetCallState();
+      const isAuth =
+        error instanceof Error &&
+        (error.message === 'AUTH_401' || error.message === 'AUTH_MISSING');
       Alert.alert(
         t('unavailableTitle'),
-        locale === 'es'
-          ? 'No se pudo iniciar la llamada. Inténtalo de nuevo.'
-          : 'Could not start the call. Please try again.',
+        isAuth
+          ? locale === 'es'
+            ? 'Tu sesión expiró. Vuelve a iniciar sesión para llamar.'
+            : 'Your session expired. Sign in again to place calls.'
+          : locale === 'es'
+            ? 'No se pudo iniciar la llamada. Inténtalo de nuevo.'
+            : 'Could not start the call. Please try again.',
       );
     }
   };
@@ -514,6 +533,10 @@ export default function ConversationScreen() {
 
     const pollCall = async () => {
       if (cancelled) return;
+      if (authBlockedRef.current) {
+        timer = setTimeout(() => void pollCall(), 10_000);
+        return;
+      }
       try {
         const data = await callApi<{
           call: CallSessionDto | null;
@@ -528,72 +551,69 @@ export default function ConversationScreen() {
           if (callPhaseRef.current !== 'IDLE') {
             resetCallState();
           }
+        } else if (call.status === 'ENDED' || call.status === 'DECLINED') {
+          if (callPhaseRef.current !== 'IDLE') {
+            resetCallState();
+          }
         } else {
-          if (call.status === 'ENDED' || call.status === 'DECLINED') {
-            if (callPhaseRef.current !== 'IDLE') {
-              resetCallState();
-            }
-          } else {
-            if (callIdRef.current !== call.callId) {
-              setActiveCallId(call.callId);
-              callIdRef.current = call.callId;
-              setCallKind(call.kind);
-              setCameraOff(call.kind === 'AUDIO');
-              lastSeqRef.current = 0;
-              handledOfferRef.current = false;
-            }
+          if (callIdRef.current !== call.callId) {
+            setActiveCallId(call.callId);
+            callIdRef.current = call.callId;
+            setCallKind(call.kind);
+            setCameraOff(call.kind === 'AUDIO');
+            lastSeqRef.current = 0;
+            handledOfferRef.current = false;
+          }
 
-            if (call.status === 'RINGING') {
-              if (call.direction === 'INCOMING' && callPhaseRef.current === 'IDLE') {
-                setCallPhase('INCOMING');
-              } else if (
-                call.direction === 'OUTGOING' &&
-                callPhaseRef.current === 'IDLE'
-              ) {
-                setCallPhase('OUTGOING');
-              }
-            } else if (call.status === 'ACCEPTED') {
-              if (callPhaseRef.current !== 'CONNECTED') {
-                setCallPhase('CONNECTED');
-              }
+          if (call.status === 'RINGING') {
+            if (call.direction === 'INCOMING' && callPhaseRef.current === 'IDLE') {
+              setCallPhase('INCOMING');
+            } else if (
+              call.direction === 'OUTGOING' &&
+              callPhaseRef.current === 'IDLE'
+            ) {
+              setCallPhase('OUTGOING');
             }
+          } else if (call.status === 'ACCEPTED') {
+            if (callPhaseRef.current !== 'CONNECTED') {
+              setCallPhase('CONNECTED');
+            }
+          }
 
-            // Procesar señales remotas en orden
-            for (const signal of data.signals ?? []) {
-              if (signal.seq > lastSeqRef.current) {
-                lastSeqRef.current = signal.seq;
-              }
-              const pc = pcRef.current;
-              const webrtc = webrtcRef.current;
+          for (const signal of data.signals ?? []) {
+            if (signal.seq > lastSeqRef.current) {
+              lastSeqRef.current = signal.seq;
+            }
+            const pc = pcRef.current;
+            const webrtc = webrtcRef.current;
 
-              if (signal.kind === 'OFFER' && pc && webrtc && !handledOfferRef.current) {
-                handledOfferRef.current = true;
+            if (signal.kind === 'OFFER' && pc && webrtc && !handledOfferRef.current) {
+              handledOfferRef.current = true;
+              await pc.setRemoteDescription(
+                new webrtc.RTCSessionDescription(signal.payload),
+              );
+              await flushPendingIce();
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              await sendSignal(
+                'ANSWER',
+                { sdp: answer.sdp, type: answer.type },
+                call.callId,
+              );
+            } else if (signal.kind === 'ANSWER' && pc && webrtc) {
+              if (!pc.remoteDescription) {
                 await pc.setRemoteDescription(
                   new webrtc.RTCSessionDescription(signal.payload),
                 );
                 await flushPendingIce();
-                const answer = await pc.createAnswer();
-                await pc.setLocalDescription(answer);
-                await sendSignal(
-                  'ANSWER',
-                  { sdp: answer.sdp, type: answer.type },
-                  call.callId,
-                );
-              } else if (signal.kind === 'ANSWER' && pc && webrtc) {
-                if (!pc.remoteDescription) {
-                  await pc.setRemoteDescription(
-                    new webrtc.RTCSessionDescription(signal.payload),
-                  );
-                  await flushPendingIce();
-                }
-              } else if (signal.kind === 'ICE') {
-                if (pc && webrtc && pc.remoteDescription) {
-                  await pc
-                    .addIceCandidate(new webrtc.RTCIceCandidate(signal.payload))
-                    .catch(() => undefined);
-                } else {
-                  pendingIceRef.current.push(signal.payload);
-                }
+              }
+            } else if (signal.kind === 'ICE') {
+              if (pc && webrtc && pc.remoteDescription) {
+                await pc
+                  .addIceCandidate(new webrtc.RTCIceCandidate(signal.payload))
+                  .catch(() => undefined);
+              } else {
+                pendingIceRef.current.push(signal.payload);
               }
             }
           }
@@ -602,7 +622,11 @@ export default function ConversationScreen() {
         // Silencioso para no interrumpir el chat si falla un tick de polling
       } finally {
         if (!cancelled) {
-          const delay = callPhaseRef.current === 'IDLE' ? 4_000 : 1_200;
+          const delay = authBlockedRef.current
+            ? 10_000
+            : callPhaseRef.current === 'IDLE'
+              ? 4_000
+              : 1_200;
           timer = setTimeout(() => void pollCall(), delay);
         }
       }
